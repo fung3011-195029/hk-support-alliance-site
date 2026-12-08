@@ -1,0 +1,3 @@
+plain & < > "
+double &amp; &lt; &gt; "
+unicode \u0026amp; \u0026lt;
