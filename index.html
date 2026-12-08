@@ -552,6 +552,7 @@ var SEED_BANNER_IMAGES={'banner-1':'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAA
 var ARTISTS=['張學友','黎明','李克勤','古巨基','楊千嬅','鄭秀文','鄧紫棋','林家謙','姜濤','盧瀚霆','陳卓賢','張敬軒','周柏豪','謝霆鋒','王菲','林憶蓮','譚詠麟','泳兒','吳浩康','江海迦','陳蕾','鄭欣宜','炎明熹','姚焯菲','林奕匡','謝安琪','張天賦','陳凱詠','馮允謙','陳柏宇','薛凱琪','李幸倪','許廷鏗','何韻詩','陳慧嫻','葉蒨文','林二汶','陳慧琳','梁漢文','許志安','鄧麗欣','吳雨霏','ERROR','COLLAR','P1X3L','Dear Jane','Supper Moment','RubberBand','Lolly Talk','鄭伊健','陳小春','林峯','方力申','張繼聰'].sort(function(a,b){return a.localeCompare(b,'zh-HK');});
 var ADMIN_ID='user-admin', FAN_ID='user-fan', FAN2_ID='user-fan2';
 function uid(){return (crypto.randomUUID&&crypto.randomUUID())||('id-'+Date.now()+'-'+Math.random().toString(36).slice(2,9));}
+function newUuidV4(){if(window.crypto&&crypto.randomUUID)return crypto.randomUUID();var b=new Uint8Array(16);if(window.crypto&&crypto.getRandomValues){crypto.getRandomValues(b);}else{for(var i=0;i<16;i++)b[i]=Math.floor(Math.random()*256);}b[6]=(b[6]&0x0f)|0x40;b[8]=(b[8]&0x3f)|0x80;var s='';for(var j=0;j<16;j++){s+=(b[j]<16?'0':'')+b[j].toString(16);if(j===3||j===5||j===7||j===9)s+='-';}return s;}
 function hkParts(d){var map={};new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Hong_Kong',year:'numeric',month:'2-digit',day:'2-digit',weekday:'short'}).formatToParts(d||new Date()).forEach(function(p){map[p.type]=p.value;});return map;}
 function todayKey(){var p=hkParts();return p.year+'-'+p.month+'-'+p.day;}
 function esc(s){return String(s==null?'':s).replace(/&/g,'&').replace(/</g,'<').replace(/>/g,'>').replace(/"/g,'"');}
@@ -1366,7 +1367,7 @@ var mobileOpen=false,submitFlash=null,adminEventQuery='',pendingCalScroll=false,
 var submitSelectedDates=[],submitLocationPhotos=[],submitItemPhotos=[],submitCalCursor=null,submitPhotoMsg={location:'',item:''};
 var ROUTES={'':1,home:1,submit:1,calendar:1,supports:1,login:1,account:1,admin:1,legal:1,terms:1,privacy:1};
 var LEGAL_SECTIONS={terms:1,privacy:1};
-var SUPABASE_URL='https://jayafmmeemwhuwgtexak.supabase.co';
+var SUPABASE_URL='https://payafmmeemwhuwgtexak.supabase.co';
 var SUPABASE_ANON_KEY='sb_publishable_ftzjSOUgDuQaanBmAtb-Aw_2LxQsVd1';
 var SUPPORT_PHOTOS_BUCKET='support-photos';
 var PHOTO_SIGN_TTL=60*60*6;
@@ -1805,8 +1806,14 @@ function upsertSupportPrivate(supportId,contactIg,submitterEmail){
     contact_ig:String(contactIg||'').trim(),
     submitter_email:String(submitterEmail||'').trim()
   };
-  return sb.from('support_private').upsert(row,{onConflict:'support_id'}).then(function(res){
-    if(res.error)throw res.error;
+  /* 先 insert；已存在（23505）先改用 update。訪客只有 INSERT 權限，upsert（ON CONFLICT DO UPDATE）會被拒 */
+  return sb.from('support_private').insert(row).then(function(res){
+    if(!res.error)return;
+    var code=String(res.error.code||'');
+    if(code!=='23505'&&!/duplicate key/i.test(String(res.error.message||'')))throw res.error;
+    return sb.from('support_private').update({contact_ig:row.contact_ig,submitter_email:row.submitter_email}).eq('support_id',supportId).then(function(ures){
+      if(ures.error)throw ures.error;
+    });
   });
 }
 
@@ -1929,9 +1936,12 @@ function submitSupport(payload){
     if(item.contactIg)item.contactIg=String(item.contactIg).trim();
     var row=supportToRow(item,{includeStatus:true,includeSubmitter:true});
     row.status='pending';
-    return sb.from('supports').insert(row).select('id').single().then(function(res){
+    /* 由前端產生 id，不要求資料庫回傳新列：訪客／未審批投稿受 RLS 限制讀唔到 pending 列，insert().select() 會失敗 */
+    var clientId=newUuidV4();
+    row.id=clientId;
+    return sb.from('supports').insert(row).then(function(res){
       if(res.error)throw res.error;
-      var id=res.data.id;
+      var id=clientId;
       return upsertSupportPrivate(id,item.contactIg,item.submitterEmail).then(function(){
         return uploadSupportPhotoLists(id,item.locationPhotos||[],[],item.itemPhotos||[],[]);
       }).then(function(paths){
