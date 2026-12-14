@@ -93,6 +93,8 @@ code{color:#f9a8d4;font-size:.85em}
 .linkish{color:#f9a8d4;text-decoration:underline;background:none;border:0;cursor:pointer;font:inherit;padding:0}
 .banner-wrap{position:relative}.banner-wrap>a{display:block;position:relative;z-index:1}.banner-nav,.banner-dots{pointer-events:auto}
 .banner-slide{position:relative;display:flex;flex-direction:column;justify-content:flex-end;height:13rem;overflow:hidden;border-radius:1rem;padding:1.35rem 3.1rem 2.85rem;box-shadow:0 20px 50px rgba(0,0,0,.35)}
+.banner-slide.banner-poster{height:auto;aspect-ratio:16/9;padding:0}
+.banner-slide.banner-poster .banner-shine,.banner-slide.banner-poster h2,.banner-slide.banner-poster p{display:none}
 @media(min-width:768px){.banner-slide{height:18rem;padding:2.5rem 3.25rem 3.1rem}}
 .banner-slide h2{margin:0;font-size:1.35rem;font-weight:700;text-shadow:0 2px 8px rgba(0,0,0,.35);position:relative;z-index:1;text-wrap:balance;overflow-wrap:break-word;word-break:normal}
 @media(min-width:768px){.banner-slide h2{font-size:2.25rem}}
@@ -380,6 +382,7 @@ body.modal-open .bottom-tab{display:none!important}
   .home-chips::-webkit-scrollbar{display:none;height:0}
   .home-chips button{flex:0 0 auto;white-space:nowrap}
   .banner-slide{height:8.75rem;padding:1rem 3.25rem 2.1rem}
+  .banner-slide.banner-poster{height:auto;aspect-ratio:16/9;padding:0}
   .banner-slide h2{font-size:1.12rem}
   .banner-slide p{font-size:.8rem;margin:.35rem 0 0}
   .home-search{padding:.8rem}
@@ -396,6 +399,15 @@ body.modal-open .bottom-tab{display:none!important}
 }
 @media(max-width:420px){
   .main{padding:1.25rem .7rem calc(2rem + var(--tab-h, 4.75rem) + .75rem)}
+}
+@media(max-width:420px) and (max-height:600px){
+  .main{padding-top:.6rem}
+  .cal-page-head{padding-top:0;padding-bottom:.3rem}
+  .cal-page-head .page-sub{display:none}
+  .cal-layout>.card{padding-top:.5rem;padding-bottom:.5rem}
+  .cal-month-bar{padding-top:.35rem;padding-bottom:.3rem;margin-bottom:.3rem!important}
+  .cal-layout .cal-day{min-height:1.95rem}
+  .cal-layout .cal-grid{gap:.12rem}
 }
 @media(min-width:1024px){
   .header-actions,.bottom-tab{display:none!important}
@@ -1134,6 +1146,10 @@ function renderSubmitCalendar(){
 function setSubmitDates(dates,opts){
   opts=opts||{};
   submitSelectedDates=normalizeDateList(dates);
+  if(submitSelectedDates.length){
+    var dateMsg=document.getElementById('submitMsg');
+    if(dateMsg&&/請至少選擇一個活動日期|請先選擇開始日期與結束日期/.test(dateMsg.textContent||''))dateMsg.innerHTML='';
+  }
   if(opts.jump!==false&&submitSelectedDates.length){
     var jump=submitSelectedDates.filter(function(d){return d>=todayKey();})[0]||submitSelectedDates[0];
     var p=jump.split('-').map(Number);
@@ -3023,8 +3039,10 @@ function updateBannerDom(wrap){
   if(bannerIdx>=banners.length)bannerIdx=0;
   var b=banners[bannerIdx],gclass=GRADIENT_CSS[b.gradient]||'g-purple',style='';
   var img=String(b.imageUrl||'').trim()||SEED_BANNER_IMAGES[b.id]||'';
-  if(img)style='background-image:linear-gradient(to top,rgba(15,10,26,.85),rgba(15,10,26,.25)),url('+esc(img)+');background-size:cover;background-position:center';
-  wrap.innerHTML='<div class="banner-wrap"><a href="'+esc(b.link||'#/')+'" data-banner-link="'+esc(b.link||'')+'"><div class="banner-slide '+gclass+'" style="'+style+'"><div class="banner-shine"></div><h2>'+esc(b.title)+'</h2><p>'+esc(b.subtitle)+'</p></div></a>'+
+  var poster=!!(img&&!String(b.title||'').trim()&&!String(b.subtitle||'').trim());
+  if(img&&poster)style='background-image:url('+esc(img)+');background-size:cover;background-position:center';
+  else if(img)style='background-image:linear-gradient(to top,rgba(15,10,26,.85),rgba(15,10,26,.25)),url('+esc(img)+');background-size:cover;background-position:center';
+  wrap.innerHTML='<div class="banner-wrap"><a href="'+esc(b.link||'#/')+'" data-banner-link="'+esc(b.link||'')+'"><div class="banner-slide '+gclass+(poster?' banner-poster':'')+'" style="'+style+'"><div class="banner-shine"></div><h2>'+esc(b.title)+'</h2><p>'+esc(b.subtitle)+'</p></div></a>'+
     (banners.length>1?('<button type="button" class="banner-nav prev" data-banner-dir="-1">‹</button><button type="button" class="banner-nav next" data-banner-dir="1">›</button><div class="banner-dots">'+banners.map(function(_,i){return '<button type="button" class="'+(i===bannerIdx?'on':'')+'" data-banner-go="'+i+'"></button>';}).join('')+'</div>'):'')+'</div>';
 }
 function upcomingBlockHtml(fromKey,limit,excludeKey){
@@ -3741,7 +3759,7 @@ function unclipStickyHeadings(panel){
     return;
   }
 }
-function scrollCalDayPanel(){
+function scrollCalDayPanel(revealPanel){
   if(calView!=='month')return;
   if(window.matchMedia && !window.matchMedia('(max-width:1023px)').matches)return;
   var grid=document.querySelector('.cal-layout .cal-grid');
@@ -3750,7 +3768,7 @@ function scrollCalDayPanel(){
   requestAnimationFrame(function(){
     requestAnimationFrame(function(){
       var header=headerOffset(),viewH=window.innerHeight,tab=tabBarHeight();
-      if(grid){
+      if(grid&&!revealPanel){
         var g=grid.getBoundingClientRect();
         if(g.bottom<header+32||g.top>viewH-tab-64){
           scrollToElement(grid,{instant:true});
@@ -3758,6 +3776,7 @@ function scrollCalDayPanel(){
         unclipStickyHeadings(grid);
         return;
       }
+      if(!panel)return;
       var rect=panel.getBoundingClientRect();
       if(!(rect.top>=header-4&&rect.top<=viewH-tab-80)){
         scrollToElement(panel,{instant:true});
@@ -3803,13 +3822,14 @@ function render(opts){
   syncChromeOffsets();
   requestAnimationFrame(function(){syncChromeOffsets();});
   if(opts.keepScroll&&openSupportId)openSupportModal(openSupportId);
-  if(pendingCalScroll){pendingCalScroll=false;scrollCalDayPanel();}
+  var revealCalPanel=pendingCalScroll;
+  if(pendingCalScroll){pendingCalScroll=false;scrollCalDayPanel(true);}
   if(opts.keepScroll){
     scrollToY(y,{instant:true});
     if(restore){var el=restore.filter==='artist'?document.getElementById('filterArtistInput'):document.querySelector('[data-filter="'+restore.filter+'"]');if(el){el.focus();if(restore.start!=null&&el.setSelectionRange&&restore.type!=='date'&&restore.type!=='checkbox'){try{el.setSelectionRange(restore.start,restore.end);}catch(err){}}}}
   }else if(path==='calendar'&&calView==='month'){
     scrollToY(0,{instant:true});
-    scrollCalDayPanel();
+    scrollCalDayPanel(revealCalPanel);
   }else if(isLegalPath(path)&&!opts.keepScroll){
     scrollLegalSection(legalSectionFromRoute());
   }else scrollToY(0,{instant:true});
@@ -3889,12 +3909,12 @@ document.addEventListener('click',function(e){
   }
   if(t.hasAttribute('data-event-shortcut')){toggleEventShortcut(t.getAttribute('data-event-shortcut')||'');return;}
   if(t.dataset.action==='admin-new-event'){var anf=document.getElementById('eventForm');if(anf){anf.reset();anf.id.value='';var ant=document.getElementById('eventFormTitle');if(ant)ant.textContent='新增活動';var anc=document.getElementById('eventCancel');if(anc)anc.classList.add('hidden');var ani=document.getElementById('eventDate');if(ani)try{ani.focus({preventScroll:true});}catch(err){try{ani.focus();}catch(err2){}}scrollAdminForm(anf)}return;}
-  if(t.dataset.gotoDay){calSelected=t.dataset.gotoDay;var gp=calSelected.split('-').map(Number);calCursor=new Date(gp[0],gp[1]-1,1);calView='month';mobileOpen=false;if(route()==='calendar'){render();scrollCalDayPanel();}else{pendingCalScroll=true;navigate('calendar');}return;}
+  if(t.dataset.gotoDay){calSelected=t.dataset.gotoDay;var gp=calSelected.split('-').map(Number);calCursor=new Date(gp[0],gp[1]-1,1);calView='month';mobileOpen=false;if(route()==='calendar'){render();scrollCalDayPanel(true);}else{pendingCalScroll=true;navigate('calendar');}return;}
   if(t.dataset.fav){toggleFavorite(t.dataset.fav);return;}
   if(t.dataset.bannerDir){e.preventDefault();var banners=visibleBanners();bannerIdx=(bannerIdx+Number(t.dataset.bannerDir)+banners.length)%banners.length;updateBannerDom(document.getElementById('bannerCarousel'));startBannerTimer(banners.length);return;}
   if(t.dataset.bannerGo!=null){e.preventDefault();bannerIdx=Number(t.dataset.bannerGo);updateBannerDom(document.getElementById('bannerCarousel'));startBannerTimer(visibleBanners().length);return;}
   if(t.hasAttribute('data-banner-link')){var link=t.getAttribute('data-banner-link')||'';if(link.indexOf('http')===0){e.preventDefault();window.open(link,'_blank','noopener,noreferrer');return;}var bpath=(String(link).replace(/^#\/?/,'').split('?')[0]||'');if(bpath===''||bpath==='home'){e.preventDefault();if(route()===''||route()==='home'){var tl=document.getElementById('homeTimeline');if(tl)scrollToElement(tl);else scrollToY(0);}else navigate('');}return;}
-  if(t.dataset.calDay){calSelected=t.dataset.calDay;render({keepScroll:true});scrollCalDayPanel();return;}
+  if(t.dataset.calDay){calSelected=t.dataset.calDay;render({keepScroll:true});scrollCalDayPanel(true);return;}
   if(t.dataset.calNav){calCursor=new Date(calCursor.getFullYear(),calCursor.getMonth()+Number(t.dataset.calNav),1);var sp=String(calSelected||'').split('-').map(Number);if(sp[0]!==calCursor.getFullYear()||sp[1]!==calCursor.getMonth()+1){var tk=todayKey(),tp2=tk.split('-').map(Number);calSelected=(tp2[0]===calCursor.getFullYear()&&tp2[1]===calCursor.getMonth()+1)?tk:ymd(calCursor);}render({keepScroll:true});return;}
   if(t.dataset.calView){calView=t.dataset.calView;render({keepScroll:true});return;}
   if(t.dataset.loginMode){loginMode=t.dataset.loginMode;render({keepScroll:true});return;}
@@ -3915,6 +3935,8 @@ document.addEventListener('click',function(e){
     if((adminSupportDraft.dates||[]).indexOf(addVal)<0)adminSupportDraft.dates=(adminSupportDraft.dates||[]).concat(addVal);
     adminSupportDraft.dates=normalizeDateList(adminSupportDraft.dates);
     refreshAdminSupportEditors();
+    var adminDateMsg=document.getElementById('adminSupportMsg');
+    if(adminSupportDraft.dates.length&&adminDateMsg&&String(adminDateMsg.textContent||'').trim()==='請至少選擇一個活動日期')adminDateMsg.innerHTML='';
     return;
   }
   if(t.dataset.adminRemoveDate){
@@ -4173,7 +4195,18 @@ document.addEventListener('change',function(e){
   if(e.target.id==='submitLocPhotos'||e.target.id==='submitItemPhotos'){handlePhotoPick(e.target.id==='submitItemPhotos'?'item':'location',e.target.files);e.target.value='';}
   if(e.target.id==='adminSupportLocPhotos'||e.target.id==='adminSupportItemPhotos'){handleAdminPhotoPick(e.target.id==='adminSupportItemPhotos'?'item':'location',e.target.files);e.target.value='';}
   if(e.target.id==='adminSupportRegion'){syncAdminSupportDraftFromForm();refreshAdminSupportEditors();}
+  clearAdminRegionOtherMsg(e.target);
 });
+document.addEventListener('input',function(e){
+  if(e.target&&e.target.id==='adminSupportRegionOther')clearAdminRegionOtherMsg(e.target);
+});
+function clearAdminRegionOtherMsg(el){
+  var m=document.getElementById('adminSupportMsg');
+  if(!m||String(m.textContent||'').trim()!=='請註明具體場地')return;
+  var sel=document.getElementById('adminSupportRegion');
+  var other=document.getElementById('adminSupportRegionOther');
+  if((sel&&sel.value!=='其他')||(other&&String(other.value||'').trim()))m.innerHTML='';
+}
 document.addEventListener('submit',function(e){
   var formId=e.target&&e.target.getAttribute?e.target.getAttribute('id'):'';
   if(formId==='homeSearchForm'){e.preventDefault();var hq=e.target.q?e.target.q.value:(document.getElementById('homeSearchInput')&&document.getElementById('homeSearchInput').value)||'';applySupportSearch(hq,'');return;}
@@ -4396,6 +4429,11 @@ document.addEventListener('input',function(e){
   if(e.target&&e.target.setCustomValidity&&e.target.id!=='eventFilter'&&e.target.id!=='artistFilter')e.target.setCustomValidity('');
   var msg=document.getElementById('submitMsg');
   if(msg&&msg.querySelector('[data-submit-validate]'))msg.innerHTML='';
+  if(msg&&e.target&&(e.target.id==='submitIg'||e.target.id==='submitContactIg')){
+    var igFilled=String(e.target.value||'').trim().replace(/^@+/,'').trim();
+    var igErrText=String(msg.textContent||'').trim();
+    if(igFilled&&((e.target.id==='submitIg'&&igErrText==='請填寫發起者／歌迷會 IG 帳號')||(e.target.id==='submitContactIg'&&igErrText==='請填寫主辦方聯絡 IG 帳號（僅供審批核實，不會公開）')))msg.innerHTML='';
+  }
 });
 document.addEventListener('click',function(e){
   if(!e.target||!e.target.closest)return;
