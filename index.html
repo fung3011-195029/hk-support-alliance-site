@@ -2345,7 +2345,7 @@ function adminPhotoEditorHtml(kind,arr){
 }
 function adminSupportDatesHtml(){
   var dates=normalizeDateList(adminSupportDraft.dates||[]);
-  if(!dates.length)return '<p class="muted" style="font-size:.75rem;margin:.35rem 0 0">尚未選擇日期（複製建立時已清空，請重新設定）</p>';
+  if(!dates.length)return '<p class="muted" style="font-size:.75rem;margin:.35rem 0 0">尚未選擇日期'+(adminSupportDraft.mode==='duplicate'?'（複製建立時已清空，請重新設定）':'')+'</p>';
   return '<div class="chip-row" style="border:0;padding-top:.35rem;margin-top:.2rem">'+dates.map(function(d){
     return '<span class="chip">'+esc(formatYmd(d))+' <button type="button" class="linkish" data-admin-remove-date="'+esc(d)+'" aria-label="移除 '+esc(d)+'">×</button></span>';
   }).join('')+'</div>';
