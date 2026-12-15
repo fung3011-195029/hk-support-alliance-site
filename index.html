@@ -3530,13 +3530,13 @@ function pageAdmin(){
       adminSupportFormHtml()+adminBulkBarHtml('supports')+(managed.length?managed.map(function(s){return adminSupportCardHtml(s,{});}).join(''):'<p class="card muted" style="font-size:.875rem">尚未有應援活動。</p>');
   }else if(adminTab==='banners'){
     body='<form class="card form-grid" id="bannerForm"><h3 class="md-span-2" style="margin:0" id="bannerFormTitle">新增 Banner</h3><input type="hidden" name="id" value="" />'+
-      '<div><label class="label" for="bannerTitle">標題</label><input class="field" id="bannerTitle" name="title" required /></div><div><label class="label" for="bannerSubtitle">副標</label><input class="field" id="bannerSubtitle" name="subtitle" /></div>'+
+      '<div><label class="label" for="bannerTitle">標題<span class="muted" style="font-weight:400">（有圖片時可留空）</span></label><input class="field" id="bannerTitle" name="title" required /></div><div><label class="label" for="bannerSubtitle">副標</label><input class="field" id="bannerSubtitle" name="subtitle" /></div>'+
       '<div><label class="label" for="bannerImageUrl">圖片 URL（可留空用漸變）</label><input class="field" id="bannerImageUrl" name="imageUrl" /></div><div><label class="label" for="bannerLink">連結（#/路徑 或 https）</label><input class="field" id="bannerLink" name="link" value="#/" /></div>'+
       '<div><label class="label" for="bannerGradient">漸變樣式</label><select class="field" id="bannerGradient" name="gradient">'+GRADIENT_OPTIONS.map(function(g){return '<option value="'+esc(g)+'">'+esc(GRADIENT_LABELS[g]||g)+'</option>';}).join('')+'</select></div>'+
       '<div><label class="label" for="bannerOrder">排序</label><input type="number" class="field" id="bannerOrder" name="order" value="'+(data.banners.length+1)+'" /></div>'+
       '<div><label class="label" for="bannerExpiry">自動下架日期（Expiry Date，選填）</label><input type="date" class="field" id="bannerExpiry" name="expiryDate" /><p class="muted" style="font-size:.75rem;margin:.35rem 0 0">超過此日期後，前台會自動隱藏此 Banner。留空則不下架。</p></div>'+
       '<label class="check-label"><input type="checkbox" name="active" checked /> 啟用</label><div class="row md-span-2"><button type="submit" class="btn-primary">儲存</button><button type="button" class="btn-secondary hidden" id="bannerCancel">取消編輯</button></div></form>'+
-      '<div class="space-y" style="margin-top:1rem">'+data.banners.slice().sort(function(a,b){return a.order-b.order;}).map(function(b){return '<div class="card flex-between"><div><p style="margin:0;font-weight:500">#'+b.order+' '+esc(b.title)+(b.active?'':' <span class="muted" style="font-size:.75rem">（停用）</span>')+(isExpiryPassed(b.expiryDate)?' <span class="muted" style="font-size:.75rem">（已過下架日期）</span>':'')+'</p><p class="muted" style="margin:.25rem 0 0;font-size:.75rem">'+esc(b.subtitle)+(b.expiryDate?' · 下架：'+esc(b.expiryDate):'')+'</p></div><div class="row"><button type="button" class="btn-secondary btn-sm" data-edit-banner="'+esc(b.id)+'">編輯</button><button type="button" class="btn-danger btn-sm" data-del-banner="'+esc(b.id)+'">刪除</button></div></div>';}).join('')+'</div>';
+      '<div class="space-y" style="margin-top:1rem">'+data.banners.slice().sort(function(a,b){return a.order-b.order;}).map(function(b){return '<div class="card flex-between"><div><p style="margin:0;font-weight:500">#'+b.order+' '+(String(b.title||'').trim()?esc(b.title):(String(b.imageUrl||'').trim()?'（純圖片 Banner）':'（未有標題）'))+(b.active?'':' <span class="muted" style="font-size:.75rem">（停用）</span>')+(isExpiryPassed(b.expiryDate)?' <span class="muted" style="font-size:.75rem">（已過下架日期）</span>':'')+'</p><p class="muted" style="margin:.25rem 0 0;font-size:.75rem">'+esc(b.subtitle)+(b.expiryDate?' · 下架：'+esc(b.expiryDate):'')+'</p></div><div class="row"><button type="button" class="btn-secondary btn-sm" data-edit-banner="'+esc(b.id)+'">編輯</button><button type="button" class="btn-danger btn-sm" data-del-banner="'+esc(b.id)+'">刪除</button></div></div>';}).join('')+'</div>';
   }else if(adminTab==='events'){
     body='<p class="muted" style="font-size:.875rem">由資料組同步嘅活動只供查看；要改內容請喺資料表更新。你亦可以新增本機補充活動。多場演唱會會合併顯示；列表以即將到來優先，可用搜尋篩選。生日顯示為每年日期。</p>'+
       '<div class="flex-between" style="gap:.75rem;flex-wrap:wrap;align-items:center"><input class="field" id="adminEventFilter" type="search" placeholder="搜尋活動、歌手或場地…" value="'+esc(adminEventQuery)+'" autocomplete="off" aria-label="搜尋行事曆活動" style="flex:1;min-width:12rem" /><button type="button" class="btn-secondary btn-sm" data-action="admin-new-event">新增本機活動</button></div>'+
@@ -3818,7 +3818,7 @@ function render(opts){
   }
   var y=window.scrollY,ae=document.activeElement,restore=null;
   if(ae&&ae.getAttribute){var fk=ae.getAttribute('data-filter');if(fk)restore={filter:fk,start:ae.selectionStart,end:ae.selectionEnd,type:ae.type};}
-  main.innerHTML=html;afterRender(path);
+  main.innerHTML=html;afterRender(path);syncBannerTitleRequired();
   syncChromeOffsets();
   requestAnimationFrame(function(){syncChromeOffsets();});
   if(opts.keepScroll&&openSupportId)openSupportModal(openSupportId);
@@ -3963,9 +3963,9 @@ document.addEventListener('click',function(e){
     if(delArr&&delIdx>=0&&delIdx<delArr.length){delArr.splice(delIdx,1);if(delPaths&&delIdx<delPaths.length)delPaths.splice(delIdx,1);refreshAdminSupportEditors();}
     return;
   }
-  if(t.dataset.editBanner){var b=data.banners.find(function(x){return x.id===t.dataset.editBanner;});var form=document.getElementById('bannerForm');if(b&&form){form.id.value=b.id;form.title.value=b.title;form.subtitle.value=b.subtitle;form.imageUrl.value=b.imageUrl;form.link.value=b.link;form.gradient.value=b.gradient;form.order.value=b.order;form.active.checked=b.active;if(form.expiryDate)form.expiryDate.value=b.expiryDate||'';document.getElementById('bannerFormTitle').textContent='編輯 Banner';document.getElementById('bannerCancel').classList.remove('hidden');scrollAdminForm(form);}return;}
+  if(t.dataset.editBanner){var b=data.banners.find(function(x){return x.id===t.dataset.editBanner;});var form=document.getElementById('bannerForm');if(b&&form){form.id.value=b.id;form.title.value=b.title;form.subtitle.value=b.subtitle;form.imageUrl.value=b.imageUrl;form.link.value=b.link;form.gradient.value=b.gradient;form.order.value=b.order;form.active.checked=b.active;if(form.expiryDate)form.expiryDate.value=b.expiryDate||'';document.getElementById('bannerFormTitle').textContent='編輯 Banner';document.getElementById('bannerCancel').classList.remove('hidden');syncBannerTitleRequired();scrollAdminForm(form);}return;}
   if(t.dataset.delBanner){if(confirm('刪除此 Banner？'))deleteBanner(t.dataset.delBanner);return;}
-  if(t.id==='bannerCancel'){var bf=document.getElementById('bannerForm');bf.reset();bf.id.value='';document.getElementById('bannerFormTitle').textContent='新增 Banner';t.classList.add('hidden');return;}
+  if(t.id==='bannerCancel'){var bf=document.getElementById('bannerForm');bf.reset();bf.id.value='';document.getElementById('bannerFormTitle').textContent='新增 Banner';t.classList.add('hidden');syncBannerTitleRequired();return;}
   if(t.dataset.editEvent){var ev=data.events.find(function(x){return x.id===t.dataset.editEvent;});var ef=document.getElementById('eventForm');if(ev&&ef){ef.id.value=ev.id;ef.date.value=ev.date;ef.type.value=ev.type;ef.title.value=ev.title;ef.artist.value=ev.artist;ef.venueOrRegion.value=ev.venueOrRegion;ef.notes.value=ev.notes;document.getElementById('eventFormTitle').textContent='編輯活動';document.getElementById('eventCancel').classList.remove('hidden');scrollAdminForm(ef);}return;}
   if(t.dataset.delEvent){if(confirm('刪除此活動？'))deleteEvent(t.dataset.delEvent);return;}
   if(t.id==='eventCancel'){var eform=document.getElementById('eventForm');eform.reset();eform.id.value='';document.getElementById('eventFormTitle').textContent='新增活動';t.classList.add('hidden');return;}
@@ -4199,7 +4199,16 @@ document.addEventListener('change',function(e){
 });
 document.addEventListener('input',function(e){
   if(e.target&&e.target.id==='adminSupportRegionOther')clearAdminRegionOtherMsg(e.target);
+  if(e.target&&e.target.id==='bannerImageUrl')syncBannerTitleRequired();
 });
+function syncBannerTitleRequired(){
+  var title=document.getElementById('bannerTitle');
+  var img=document.getElementById('bannerImageUrl');
+  if(!title)return;
+  var optional=!!(img&&String(img.value||'').trim());
+  title.required=!optional;
+  if(optional&&title.setCustomValidity)title.setCustomValidity('');
+}
 function clearAdminRegionOtherMsg(el){
   var m=document.getElementById('adminSupportMsg');
   if(!m||String(m.textContent||'').trim()!=='請註明具體場地')return;
