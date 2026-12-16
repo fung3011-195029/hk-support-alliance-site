@@ -487,6 +487,7 @@ body.modal-open .bottom-tab{display:none!important}
 .banner-slide.banner-blurfill p.banner-blurfill-caption{position:absolute;z-index:3;top:.8rem;left:50%;transform:translateX(-50%);margin:0;max-width:calc(100% - 7rem);padding:.45rem 1rem;border-radius:.65rem;background:rgba(0,0,0,.58);color:#fff!important;font-size:1.15rem!important;font-weight:600;line-height:1.35;text-align:center;letter-spacing:.02em;text-shadow:0 1px 2px rgba(0,0,0,.6);pointer-events:none;backdrop-filter:blur(2px)}
 @media(max-width:767px){.banner-blurfill-caption{top:.45rem;max-width:calc(100% - 5.6rem);padding:.28rem .6rem;border-radius:.5rem;font-size:.78rem!important}}
 @media(max-width:380px){.banner-blurfill-caption{font-size:.7rem!important;max-width:calc(100% - 5.2rem)}}
+.banner-wrap>a[data-banner-link^="https://www.youtube.com/"]{cursor:pointer}
 </style>
 </head>
 <body>
@@ -3093,7 +3094,7 @@ function carouselSlides(){
     if(carouselActionKind(b))return;
     out.push(b);
   });
-  out.unshift({carouselKind:'blurfill',id:'carousel-terence-lam',title:'',subtitle:'',imageUrl:CAROUSEL_TERENCE_IMAGE,link:''});
+  out.unshift({carouselKind:'blurfill',id:'carousel-terence-lam',title:'',subtitle:'',imageUrl:CAROUSEL_TERENCE_IMAGE,link:'https://www.youtube.com/watch?v=mGvvXW4tdhw'});
   out.push({carouselKind:'sample',id:'carousel-sample-1',title:'',subtitle:'',imageUrl:CAROUSEL_SAMPLE_IMAGES[0],link:''});
   out.push({carouselKind:'sample',id:'carousel-sample-2',title:'',subtitle:'',imageUrl:CAROUSEL_SAMPLE_IMAGES[1],link:''});
   return out;
@@ -3128,7 +3129,7 @@ function updateBannerDom(wrap){
   if(b.carouselKind==='actions'){
     slideHtml='<div class="banner-slide g-purple banner-actions" data-carousel-kind="actions"><div class="banner-shine"></div><div class="banner-actions-deco"></div><div class="banner-actions-inner"><p class="banner-actions-kicker">HK SUPPORT ALLIANCE</p><h2>香港應援聯盟</h2><div class="banner-actions-btns">'+b.actions.map(function(a){return '<a class="banner-action-btn'+(a.kind==='join'?' primary':'')+'" href="'+esc(a.link)+'" data-banner-link="'+esc(a.link)+'" data-carousel-action="'+esc(a.kind)+'"><span class="t">'+esc(a.label)+'</span><span class="s">'+esc(a.sub)+'</span></a>';}).join('')+'</div></div></div>';
   }else if(b.carouselKind==='blurfill'){
-    slideHtml='<div class="banner-slide banner-poster banner-blurfill" data-carousel-kind="blurfill" role="img" aria-label="TERENCE LAM"><div class="banner-blurfill-bg" style="background-image:url('+esc(img)+')"></div><img class="banner-blurfill-img" src="'+esc(img)+'" alt="TERENCE LAM 雪人插畫" decoding="async" /><p class="banner-blurfill-caption">林家謙 最新單曲《Snowman》立即收聽</p></div>';
+    slideHtml='<a href="https://www.youtube.com/watch?v=mGvvXW4tdhw" data-banner-link="https://www.youtube.com/watch?v=mGvvXW4tdhw" target="_blank" rel="noopener noreferrer" aria-label="林家謙 最新單曲《Snowman》立即收聽"><div class="banner-slide banner-poster banner-blurfill" data-carousel-kind="blurfill" role="img" aria-label="TERENCE LAM"><div class="banner-blurfill-bg" style="background-image:url('+esc(img)+')"></div><img class="banner-blurfill-img" src="'+esc(img)+'" alt="TERENCE LAM 雪人插畫" decoding="async" /><p class="banner-blurfill-caption">林家謙 最新單曲《Snowman》立即收聽</p></div></a>';
   }else if(b.carouselKind==='sample'){
     slideHtml='<div class="banner-slide banner-poster" data-carousel-kind="sample" role="img" aria-label="樣品圖 SAMPLE" style="background-image:url('+esc(img)+');background-size:contain;background-position:center;background-repeat:no-repeat"></div>';
   }else{
