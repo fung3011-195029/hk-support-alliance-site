@@ -3138,7 +3138,7 @@ function filteredSupports(){
   var u=currentUser(),f=listFilters;
   var items=data.supports.filter(function(s){
     var visible=s.status==='approved'||(u&&s.submitterId===u.id);if(!visible)return false;
-    if(f.type!=='all'&&s.type!==f.type)return false;if(f.artist!=='all'&&s.artist!==f.artist)return false;
+    if(f.type!=='all'&&s.type!==f.type)return false;if(f.artist!=='all'&&String(s.artist||'').trim().toLowerCase()!==String(f.artist||'').trim().toLowerCase())return false;
     if(f.eventName&&!supportMatchesEvent(s,f.eventName))return false;
     if(f.region!=='all'&&!supportMatchesRegion(s,f.region,f.type))return false;if((f.from||f.to)&&!supportOverlapsRange(s,f.from,f.to))return false;
     if(f.favoritesOnly&&!isFavorited(s.id))return false;
