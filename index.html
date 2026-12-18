@@ -306,6 +306,8 @@ button:disabled,button[disabled]{opacity:.55;cursor:not-allowed}
 .dispense-badge{display:inline-flex;align-items:center;border-radius:999px;padding:.18rem .55rem;font-size:.65rem;font-weight:700;letter-spacing:.02em;backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.12)}
 .dispense-distributing{background:rgba(16,185,129,.28);color:#bbf7d0}
 .dispense-soldout{background:rgba(244,63,94,.32);color:#fecdd3}
+.dispense-badge.submitter-soldout{background:#e11d48;color:#fff;font-weight:700;border:1px solid rgba(255,255,255,.35)}
+.submitter-manage-code{display:block;word-break:break-all;padding:.4rem .55rem;border-radius:.5rem;background:rgba(0,0,0,.25);font-size:.78rem;margin:.35rem 0}
 .dispense-restocking{background:rgba(245,158,11,.3);color:#fde68a}
 .dispense-ended{background:rgba(255,255,255,.12);color:#ddd6fe}
 .support-card-body{padding:.8rem .9rem .95rem;display:flex;flex-direction:column;gap:.35rem}
@@ -1460,7 +1462,7 @@ var seatVenue='awe',seatMode='end-v2',seatCode='';
 var listFilters=emptyListFilters();
 var mobileOpen=false,submitFlash=null,adminEventQuery='',pendingCalScroll=false,lastLoginRoute=null,lastRenderPath=null;
 var submitSelectedDates=[],submitLocationPhotos=[],submitItemPhotos=[],submitCalCursor=null,submitPhotoMsg={location:'',item:''};
-var ROUTES={'':1,home:1,submit:1,calendar:1,supports:1,login:1,account:1,admin:1,legal:1,terms:1,privacy:1,contribute:1};
+var ROUTES={'':1,home:1,submit:1,calendar:1,supports:1,login:1,account:1,admin:1,legal:1,terms:1,privacy:1,contribute:1,manage:1};
 var LEGAL_SECTIONS={terms:1,privacy:1};
 var SUPABASE_URL='https://payafmmeemwhuwgtexak.supabase.co';
 var SUPABASE_ANON_KEY='sb_publishable_ftzjSOUgDuQaanBmAtb-Aw_2LxQsVd1';
@@ -1724,6 +1726,8 @@ function supportFromRow(row,photos,priv,urlMap){
     expiryDate:row.expiry_date||'',
     reportCounts:normalizeReportCounts(row.report_counts),
     reports:Array.isArray(row.reports)?row.reports:[],
+    submitterSoldOut:!!row.submitter_sold_out,
+    locationUpdatedBySubmitterAt:row.location_updated_by_submitter_at||'',
     locationPhotos:loc,
     itemPhotos:item,
     locationPhotoPaths:locPaths,
@@ -2024,6 +2028,115 @@ function toggleFavorite(id){
     render({keepScroll:true});
   }
 }
+
+/* ===== 投稿者管理：批核後自行更改派發地點／標示「派完」（JC-17） ===== */
+var SUBMITTER_EDIT_KEY='hkSupportSubmitterEditTokens';
+function newSubmitterEditToken(){
+  var b=new Uint8Array(24);
+  if(window.crypto&&crypto.getRandomValues)crypto.getRandomValues(b);else for(var i=0;i<24;i++)b[i]=Math.floor(Math.random()*256);
+  return Array.prototype.map.call(b,function(x){return ('0'+x.toString(16)).slice(-2);}).join('');
+}
+function loadSubmitterEditTokens(){try{var o=JSON.parse(localStorage.getItem(SUBMITTER_EDIT_KEY)||'{}');return o&&typeof o==='object'?o:{};}catch(e){return {};}}
+function saveSubmitterEditToken(id,tok,name){try{var o=loadSubmitterEditTokens();o[id]={t:tok,name:name||'',at:new Date().toISOString()};localStorage.setItem(SUBMITTER_EDIT_KEY,JSON.stringify(o));}catch(e){}}
+function submitterManageUrl(tok){return location.origin+location.pathname+'#/manage?t='+encodeURIComponent(tok);}
+function submitterSoldOutBadgeHtml(item){
+  return item&&item.submitterSoldOut?'<span class="dispense-badge submitter-soldout" title="投稿者標示已派完">派完</span>':'';
+}
+var submitterManage={key:'',loading:false,loaded:false,data:null,error:'',msg:'',busy:false};
+function submitterManageKey(){var q=routeQuery();return q.t?('t:'+q.t):(q.id?('id:'+q.id):'');}
+function submitterManageArgs(){
+  var q=routeQuery(),a={};
+  if(q.t)a.p_token=String(q.t).trim().toLowerCase();else if(q.id)a.p_support_id=String(q.id).trim();
+  return a;
+}
+function submitterErrText(res){
+  var e=res&&res.error;
+  if(e==='not_approved')return res.status==='rejected'?'此投稿未被批准，唔可以更改。':'此投稿仲未獲管理員批准。批准並公開之後，先可以更改派發地點或標示「派完」。';
+  if(e==='bad_location')return '請輸入派發地點（最多 200 字）。';
+  return '搵唔到呢單投稿，或者管理連結／代碼唔正確。';
+}
+function loadSubmitterManage(force){
+  var key=submitterManageKey();
+  if(!key){submitterManage.key='';submitterManage.loaded=false;submitterManage.data=null;return;}
+  if(!force&&submitterManage.key===key&&(submitterManage.loading||submitterManage.loaded))return;
+  submitterManage={key:key,loading:true,loaded:false,data:null,error:'',msg:'',busy:false};
+  var args=submitterManageArgs();
+  var tries=0;
+  (function waitCloud(){if(!sb&&!cloud.error&&tries<40){tries++;setTimeout(waitCloud,250);return;} return ensureCloud().then(function(){return sb.rpc('submitter_get_support',args);}).then(function(res){
+    if(submitterManage.key!==key)return;
+    submitterManage.loading=false;submitterManage.loaded=true;
+    if(res.error)throw res.error;
+    if(!res.data||!res.data.ok){submitterManage.error=submitterErrText(res.data);return;}
+    submitterManage.data=res.data;
+  }).catch(function(err){
+    if(submitterManage.key!==key)return;
+    submitterManage.loading=false;submitterManage.loaded=true;submitterManage.error=cloudErrorMessage(err);
+  }).then(function(){if(route()==='manage')render({keepScroll:true});});
+  })();
+}
+function pageManage(){
+  var q=routeQuery();
+  var head='<h1 class="page-title">管理我的投稿</h1><p class="page-sub">投稿獲管理員批准並公開之後，投稿者可以喺度自行更改派發地點（例如被保安要求轉位置），或者標示「派完」。更改會即時生效，唔使再等批准。</p>';
+  if(!q.t&&!q.id){
+    var saved=loadSubmitterEditTokens(),ids=Object.keys(saved);
+    var list=ids.length?'<section class="card"><h2 style="margin:0 0 .6rem;font-size:1.05rem">呢部裝置保存咗嘅投稿</h2><ul style="margin:0;padding-left:1.1rem">'+ids.map(function(id){var s=saved[id]||{};return '<li style="margin:.35rem 0"><a class="linkish" href="#/manage?t='+esc(encodeURIComponent(s.t||''))+'">'+esc(s.name||('提交編號 '+id))+'</a></li>';}).join('')+'</ul></section>':'';
+    return '<div style="max-width:40rem;margin:0 auto" class="space-y">'+head+list+
+      '<form class="card space-y" id="manageCodeForm"><div><label class="label" for="manageCode">貼上管理連結或管理代碼</label><input class="field" id="manageCode" name="code" required placeholder="投稿成功頁顯示嘅管理連結或代碼" autocomplete="off" /></div><div id="manageCodeErr"></div><button type="submit" class="btn-primary">開啟</button></form>'+
+      '<p class="muted" style="font-size:.8rem">管理連結／代碼只會喺投稿成功頁顯示一次。如果冇保存，可以用同一部裝置、同一個瀏覽器喺上面「呢部裝置保存咗嘅投稿」開啟；已登入投稿嘅，亦可以喺「帳戶 → 我的投稿」管理。</p></div>';
+  }
+  loadSubmitterManage(false);
+  var m=submitterManage;
+  if(m.loading||!m.loaded)return '<div style="max-width:40rem;margin:0 auto" class="space-y">'+head+'<p class="card muted">載入中…</p></div>';
+  if(m.error||!m.data)return '<div style="max-width:40rem;margin:0 auto" class="space-y">'+head+'<div class="alert-err">'+esc(m.error||'搵唔到呢單投稿。')+'</div><p><a class="btn-secondary" href="#/manage">返回</a></p></div>';
+  var d=m.data,approved=d.status==='approved';
+  var stLabel=STATUS_LABELS[d.status]||d.status;
+  var body='<section class="card space-y"><div class="row"><span class="badge" style="'+(STATUS_BADGE[d.status]||'')+'">'+esc(stLabel)+'</span>'+(d.sold_out?'<span class="dispense-badge submitter-soldout">派完</span>':'')+'</div>'+
+    '<h2 style="margin:.25rem 0 0;font-size:1.15rem">'+esc(d.name)+'</h2><p class="support-card-artist" style="margin:0">'+esc(d.artist||'')+'</p>'+
+    '<p style="margin:.25rem 0 0">📍 目前派發地點：<strong>'+esc(d.location||'—')+'</strong></p></section>';
+  if(!approved){
+    body+='<div class="alert-err">'+esc(submitterErrText({error:'not_approved',status:d.status}))+'</div>';
+  }else{
+    body+='<form class="card space-y" id="manageLocForm"><div><label class="label" for="manageLocation">更改派發地點</label><input class="field" id="manageLocation" name="location" required maxlength="200" value="'+esc(d.location||'')+'" /></div>'+
+      '<p class="muted" style="font-size:.78rem;margin:0">儲存後即時更新公開頁面，唔需要再等管理員批准。只可以改派發地點，其他內容如需修改請聯絡管理員。</p>'+
+      '<button type="submit" class="btn-primary"'+(m.busy?' disabled':'')+'>儲存新地點</button></form>'+
+      '<section class="card space-y"><h2 style="margin:0;font-size:1.05rem">「派完」提示</h2>'+
+      (d.sold_out?'<p style="margin:0">目前已標示 <strong>派完</strong>，公開頁面會顯示「派完」。如果之後再派，可以取消。</p><button type="button" class="btn-secondary" data-action="manage-soldout" data-soldout="0"'+(m.busy?' disabled':'')+'>取消「派完」</button>'
+                 :'<p style="margin:0">派完之後可以標示「派完」，等嚟睇嘅人知道已經派晒。之後如果再派，可以取消。</p><button type="button" class="btn-secondary" data-action="manage-soldout" data-soldout="1"'+(m.busy?' disabled':'')+'>標示「派完」</button>')+
+      '</section>';
+  }
+  if(m.msg)body+='<div class="alert-ok">'+esc(m.msg)+'</div>';
+  if(approved)body+='<p><button type="button" class="btn-secondary" data-support-open="'+esc(d.id)+'">查看公開頁面顯示</button></p>';
+  return '<div style="max-width:40rem;margin:0 auto" class="space-y">'+head+body+'</div>';
+}
+function submitterManageCall(fn,extra,okMsg){
+  if(submitterManage.busy)return;
+  submitterManage.busy=true;submitterManage.msg='';
+  var args=Object.assign(submitterManageArgs(),extra||{});
+  ensureCloud().then(function(){return sb.rpc(fn,args);}).then(function(res){
+    submitterManage.busy=false;
+    if(res.error)throw res.error;
+    if(!res.data||!res.data.ok){showAppToast(submitterErrText(res.data));render({keepScroll:true});return;}
+    submitterManage.data=res.data;submitterManage.msg=okMsg;
+    return refreshCloudData().then(function(){render({keepScroll:true});showAppToast(okMsg);});
+  }).catch(function(err){submitterManage.busy=false;showAppToast(cloudErrorMessage(err));render({keepScroll:true});});
+}
+function extractManageCode(v){
+  v=String(v||'').trim();
+  var m=v.match(/[?&]t=([0-9a-fA-F]{48,128})/);
+  if(m)return m[1].toLowerCase();
+  if(/^[0-9a-fA-F]{48,128}$/.test(v))return v.toLowerCase();
+  return '';
+}
+function accountSubmitterManageHtml(s){
+  if(!s||s.status!=='approved')return '';
+  return '<p style="margin:.4rem 0 0"><a class="btn-secondary btn-sm" href="#/manage?id='+esc(encodeURIComponent(s.id))+'">更改派發地點／標示派完</a></p>';
+}
+function submitterSavedLinksHtml(){
+  var saved=loadSubmitterEditTokens(),ids=Object.keys(saved);
+  if(!ids.length)return '';
+  return '<p style="margin:.75rem 0 0;font-size:.9rem"><a class="linkish" href="#/manage">管理我之前嘅投稿（更改派發地點／標示派完）</a></p>';
+}
+
 function submitSupport(payload){
   return ensureCloud().then(function(){
     var u=currentUser();
@@ -2036,6 +2149,8 @@ function submitSupport(payload){
     /* 由前端產生 id，不要求資料庫回傳新列：訪客／未審批投稿受 RLS 限制讀唔到 pending 列，insert().select() 會失敗 */
     var clientId=newUuidV4();
     row.id=clientId;
+    var editToken=newSubmitterEditToken();
+    var submitPhotoErr=null;
     return sb.from('supports').insert(row).then(function(res){
       if(res.error)throw res.error;
       var id=clientId;
@@ -2044,16 +2159,22 @@ function submitSupport(payload){
       }).then(function(paths){
         return replaceSupportPhotos(id,paths).then(function(){return null;}).catch(function(err){return err;});
       }).then(function(photoErr){
+        submitPhotoErr=photoErr;
+        return sb.rpc('register_support_edit_token',{p_support_id:id,p_token:editToken}).then(function(r){
+          if(r&&!r.error&&r.data===true){saveSubmitterEditToken(id,editToken,item.name||'');return editToken;}
+          return '';
+        }).catch(function(){return '';});
+      }).then(function(savedEditToken){
         return sb.rpc('create_telegram_claim',{p_support_id:id}).then(function(claimRes){
           var token=(claimRes&&!claimRes.error&&claimRes.data)?String(claimRes.data):'';
           return refreshCloudData().then(function(){
-            var extra=photoErr?'（部份相片未能上載：'+cloudErrorMessage(photoErr)+'）':'';
-            return {ok:true,id:id,message:'投稿成功！管理員審批後將公開顯示。'+extra,telegramToken:token};
+            var extra=submitPhotoErr?'（部份相片未能上載：'+cloudErrorMessage(submitPhotoErr)+'）':'';
+            return {ok:true,id:id,message:'投稿成功！管理員審批後將公開顯示。'+extra,telegramToken:token,editToken:savedEditToken};
           });
         }).catch(function(){
           return refreshCloudData().then(function(){
-            var extra=photoErr?'（部份相片未能上載：'+cloudErrorMessage(photoErr)+'）':'';
-            return {ok:true,id:id,message:'投稿成功！管理員審批後將公開顯示。'+extra,telegramToken:''};
+            var extra=submitPhotoErr?'（部份相片未能上載：'+cloudErrorMessage(submitPhotoErr)+'）':'';
+            return {ok:true,id:id,message:'投稿成功！管理員審批後將公開顯示。'+extra,telegramToken:'',editToken:savedEditToken};
           });
         });
       });
@@ -2729,7 +2850,7 @@ function handleAdminPhotoPick(kind,fileList){
 }
 function dispenseBadgeHtml(item){
   var st=inferDispenseStatus(item);
-  return '<span class="'+DISPENSE_BADGE[st]+'">'+esc(DISPENSE_LABELS[st])+'</span>';
+  return '<span class="'+DISPENSE_BADGE[st]+'">'+esc(DISPENSE_LABELS[st])+'</span>'+submitterSoldOutBadgeHtml(item);
 }
 function shortPlaceLabel(item){
   var loc=String(item&&item.location||''),region=String(item&&item.region||''),hay=loc+' '+region,i;
@@ -3015,7 +3136,7 @@ function supportModalHtml(item,showStatus){
     '<div class="support-modal-section"><h3>活動說明</h3><p>'+esc(item.description||item.name)+'</p></div>'+
     '<div class="support-modal-section"><h3>詳細時間表</h3>'+supportDateListHtml(item)+(item.quota?'<p style="margin-top:.4rem">物資配額：'+esc(item.quota)+'</p>':'')+'</div>'+
     '<div class="support-modal-section"><h3>領取條件／指引</h3><p>'+esc(item.details||'暫無額外領取條件，請以現場及主辦貼文為準。')+'</p></div>'+
-    '<div class="support-modal-section"><h3>地點</h3><p>📍 '+esc(item.location)+(item.region?'（'+esc(item.region)+'）':'')+'</p></div>'+
+    '<div class="support-modal-section"><h3>地點</h3><p>📍 '+esc(item.location)+(item.region?'（'+esc(item.region)+'）':'')+'</p>'+(item.submitterSoldOut?'<p style="margin:.35rem 0 0"><span class="dispense-badge submitter-soldout">派完</span> <span class="muted" style="font-size:.8rem">投稿者標示已派完</span></p>':'')+(item.locationUpdatedBySubmitterAt?'<p class="muted" style="margin:.3rem 0 0;font-size:.75rem">派發地點曾由投稿者更新</p>':'')+'</div>'+
     (supportPhotoList(item,'location').length?'<div class="support-modal-section"><h3>派發位置相片</h3>'+supportPhotosHtml(item,'location')+'</div>':'')+
     (supportPhotoList(item,'item').length?'<div class="support-modal-section"><h3>應援物實物照</h3>'+supportPhotosHtml(item,'item')+'</div>':'')+
     '<div class="support-modal-section"><h3>主辦單位</h3><div class="row" style="margin-top:.25rem">'+organizerPublicLinksHtml(item)+'</div></div>'+
@@ -3213,7 +3334,9 @@ function pageSubmit(){
     var logged=typeof flash==='object'?!!flash.loggedIn:!!u;
     var tgToken=typeof flash==='object'&&flash.telegramToken?String(flash.telegramToken):'';
     var tgLink=tgToken?'https://t.me/EyesOnMediaBot?start=s_'+encodeURIComponent(tgToken):'';
-    flashHtml='<div class="alert-ok"><p style="margin:0;font-weight:600">'+esc(msg)+'</p>'+(sid?'<p style="margin:.45rem 0 0;font-size:.95rem">提交編號：<code>'+esc(sid)+'</code></p>':'')+(tgLink?'<p style="margin:.75rem 0 0;font-size:.95rem">想喺 Telegram 收到投稿確認／審批結果？撳下面開啟機械人「香港應援聯盟 by EyesOnMedia」，再撳 Start：</p><p style="margin:.45rem 0 0"><a class="btn-primary" href="'+esc(tgLink)+'" target="_blank" rel="noopener noreferrer">喺 Telegram 接收投稿確認</a></p><p class="muted" style="margin:.45rem 0 0;font-size:.75rem">唔使填 Telegram 用戶名。唔撳就唔會用 Telegram 通知你。</p>':'')+(logged?'<p style="margin:.45rem 0 0"><a href="#/account" class="linkish" data-nav>查看我的投稿</a></p>':'<p style="margin:.45rem 0 0" class="muted">請保存此編號以便查詢審批進度。無需登入亦可投稿；管理員審批後就會喺共用列表公開。</p>')+'<p class="muted" style="margin:.45rem 0 0;font-size:.75rem">你提交嘅內容會按 <a href="#/legal" class="linkish" data-nav>條款與私隱</a> 處理。</p><p style="margin:.75rem 0 0"><a class="btn-secondary" href="#/" data-nav>返回主頁</a></p></div>';
+    var editTok=typeof flash==='object'&&flash.editToken?String(flash.editToken):'';
+    var editHtml=editTok?'<div class="submitter-manage-box" style="margin:.75rem 0 0;padding:.65rem .75rem;border-radius:.6rem;border:1px dashed rgba(255,255,255,.35)"><p style="margin:0;font-weight:600">🔑 管理連結（請保存）</p><p class="muted" style="margin:.3rem 0 0;font-size:.8rem">管理員批准並公開之後，你可以用呢條連結自行更改派發地點（例如被保安要求轉位置）或者標示「派完」，唔使再等批准。呢條連結只顯示呢一次，請複製保存或者影低；冇保存嘅話，同一部裝置同一個瀏覽器仍然可以喺「應援投稿」頁下面嘅「管理我之前嘅投稿」開啟。</p><p style="margin:.45rem 0 0"><a class="btn-secondary" href="'+esc(submitterManageUrl(editTok))+'">開啟管理頁</a> <button type="button" class="btn-secondary" data-action="copy-manage-link" data-link="'+esc(submitterManageUrl(editTok))+'">複製管理連結</button></p><code class="submitter-manage-code">'+esc(submitterManageUrl(editTok))+'</code><p class="muted" style="margin:.2rem 0 0;font-size:.75rem">唔好將呢條連結分享俾其他人，有連結嘅人就可以改你嘅派發地點。</p></div>':'';
+    flashHtml='<div class="alert-ok"><p style="margin:0;font-weight:600">'+esc(msg)+'</p>'+(sid?'<p style="margin:.45rem 0 0;font-size:.95rem">提交編號：<code>'+esc(sid)+'</code></p>':'')+(tgLink?'<p style="margin:.75rem 0 0;font-size:.95rem">想喺 Telegram 收到投稿確認／審批結果？撳下面開啟機械人「香港應援聯盟 by EyesOnMedia」，再撳 Start：</p><p style="margin:.45rem 0 0"><a class="btn-primary" href="'+esc(tgLink)+'" target="_blank" rel="noopener noreferrer">喺 Telegram 接收投稿確認</a></p><p class="muted" style="margin:.45rem 0 0;font-size:.75rem">唔使填 Telegram 用戶名。唔撳就唔會用 Telegram 通知你。</p>':'')+(logged?'<p style="margin:.45rem 0 0"><a href="#/account" class="linkish" data-nav>查看我的投稿</a></p>':'<p style="margin:.45rem 0 0" class="muted">請保存此編號以便查詢審批進度。無需登入亦可投稿；管理員審批後就會喺共用列表公開。</p>')+editHtml+'<p class="muted" style="margin:.45rem 0 0;font-size:.75rem">你提交嘅內容會按 <a href="#/legal" class="linkish" data-nav>條款與私隱</a> 處理。</p><p style="margin:.75rem 0 0"><a class="btn-secondary" href="#/" data-nav>返回主頁</a></p></div>';
   }
   return '<div style="max-width:40rem;margin:0 auto" class="space-y">'+cloudNoticeHtml()+'<div id="submitIntro"><h1 class="page-title">應援投稿</h1><p class="page-sub">無需登入亦可提交。提交後狀態為「待審批」，管理員核准後先至會喺列表公開。標有 * 為必填。'+(u?' 已登入嘅投稿會同時記入你嘅帳戶紀錄。':' 若要在帳戶查看投稿紀錄，可先登入再提交。')+'</p></div><div id="submitMsg">'+flashHtml+'</div>'+
     '<form class="card space-y" id="submitForm"><div><label class="label" for="submitName">物資名稱 / 說明 *</label><input class="field" id="submitName" name="name" required placeholder="例如：應援扇 + 貼紙包" /></div>'+
@@ -3258,7 +3381,7 @@ function pageSubmit(){
     '<div><label class="label" for="submitPostUrl">應援貼文連結 *</label><input type="url" class="field" id="submitPostUrl" name="postUrl" required placeholder="https://www.instagram.com/p/..." /></div>'+
     '<div><label class="label" for="submitDetails">詳細說明與領取指引</label><textarea class="field" id="submitDetails" name="details" placeholder="派發時間、注意事項、押金規則等（可選）"></textarea></div>'+
     '<p class="legal-hint" style="text-align:left">提交即表示你已閱讀並同意 <a href="#/legal?s=terms" class="linkish" data-nav>使用條款</a> 及 <a href="#/legal?s=privacy" class="linkish" data-nav>私隱政策</a>。主辦方聯絡 IG 只供審批核實，不會公開顯示。</p>'+
-    '<button type="submit" class="btn-primary" style="width:100%">提交審批</button></form>'+communityEntryHtml('submit')+'</div>';
+    '<button type="submit" class="btn-primary" style="width:100%">提交審批</button></form>'+communityEntryHtml('submit')+submitterSavedLinksHtml()+'</div>';
 }
 function filteredSupports(){
   var u=currentUser(),f=listFilters;
@@ -3536,7 +3659,7 @@ function pageAccount(){
   return '<div class="space-y">'+cloudNoticeHtml()+'<div class="flex-start-between"><div><h1 class="page-title">我的帳戶</h1><p class="page-sub">'+esc(u.displayName)+' · '+esc(u.email)+(u.role==='admin'&&u.displayName!=='管理員'?' · 管理員':'')+'</p></div>'+
     '<div class="row">'+(u.role==='admin'?'<a href="#/admin" class="btn-primary" data-nav>管理後台</a>':'')+'<button type="button" class="btn-secondary" data-action="logout">登出</button></div></div>'+
     '<section><h2 style="margin:0 0 .75rem;font-size:1.125rem">我的收藏（'+favorites.length+'）</h2>'+(favorites.length===0?'<p class="card muted" style="font-size:.875rem">尚未收藏。到 <a href="#/supports" class="linkish" data-nav>應援列表</a> 撳心心即可。</p>':'<div class="grid-2">'+favorites.map(function(s){return supportCard(s,false);}).join('')+'</div>')+'</section>'+
-    '<section><h2 style="margin:0 0 .75rem;font-size:1.125rem">我的投稿（'+mine.length+'）</h2>'+(mine.length===0?'<p class="card muted" style="font-size:.875rem">尚未投稿。前往 <a href="#/submit" class="linkish" data-nav>應援投稿</a>。</p>':'<div class="grid-2">'+mine.map(function(s){return supportCard(s,true);}).join('')+'</div>')+'</section>'+
+    '<section><h2 style="margin:0 0 .75rem;font-size:1.125rem">我的投稿（'+mine.length+'）</h2>'+(mine.length===0?'<p class="card muted" style="font-size:.875rem">尚未投稿。前往 <a href="#/submit" class="linkish" data-nav>應援投稿</a>。</p>':'<div class="grid-2">'+mine.map(function(s){return '<div>'+supportCard(s,true)+accountSubmitterManageHtml(s)+'</div>';}).join('')+'</div>')+'</section>'+
     '<p style="margin:1.25rem 0 0;text-align:right"><button type="button" class="linkish" style="color:#fda4af;font-size:.8rem;background:none;border:0;cursor:pointer;padding:0" data-action="reset">重設本機行事曆快取</button></p></div>';
 }
 
@@ -3937,6 +4060,7 @@ function render(opts){
     else if(path==='supports')html=pageSupports();
     else if(path==='calendar')html=pageCalendar();
     else if(path==='contribute')html=pageContribute();
+    else if(path==='manage')html=pageManage();
     else if(path==='login')html=pageLogin();
     else if(path==='account')html=pageAccount();
     else if(path==='admin')html=pageAdmin();
@@ -4027,6 +4151,8 @@ document.addEventListener('click',function(e){
   if(t.dataset.action==='clear-filters'){listFilters=emptyListFilters();render();return;}
   if(t.dataset.action==='toggle-cal-fav'){calFavoritesOnly=!calFavoritesOnly;render({keepScroll:true});return;}
   if(t.dataset.action==='copy-cheatsheet'){copySupportCheatSheet(t.getAttribute('data-support-id')||'');return;}
+  if(t.dataset.action==='copy-manage-link'){copyTextToClipboard(t.getAttribute('data-link')||'','已複製管理連結');return;}
+  if(t.dataset.action==='manage-soldout'){var so=t.getAttribute('data-soldout')==='1';submitterManageCall('submitter_set_sold_out',{p_sold_out:so},so?'已標示「派完」，公開頁面已更新':'已取消「派完」，公開頁面已更新');return;}
   if(t.dataset.action==='download-ics'){downloadSupportIcs(t.getAttribute('data-support-id')||'');return;}
   if(t.dataset.action==='bulk-approve'){bulkApproveSupports();return;}
   if(t.dataset.action==='bulk-end'){bulkEndSupports();return;}
@@ -4351,7 +4477,7 @@ document.addEventListener('submit',function(e){
   if(formId==='homeSearchForm'){e.preventDefault();var hq=e.target.q?e.target.q.value:(document.getElementById('homeSearchInput')&&document.getElementById('homeSearchInput').value)||'';applySupportSearch(hq,'');return;}
   if(formId==='seatViewForm'){e.preventDefault();seatCode=String(e.target.seat.value||'').trim();var url=buildFlytixUrl(seatVenue,seatMode,seatCode);window.open(url,'_blank','noopener,noreferrer');render();return;}
   if(formId==='loginForm'){e.preventDefault();var fd=new FormData(e.target);var msg=document.getElementById('loginMsg');var btn=e.target.querySelector('[type="submit"]');if(btn)btn.disabled=true;if(msg)msg.innerHTML='<p class="muted" style="margin:0">正在處理…</p>';var job=loginMode==='login'?login(fd.get('email'),fd.get('password')):register(fd.get('email'),fd.get('password'),fd.get('displayName'));Promise.resolve(job).then(function(result){if(btn)btn.disabled=false;if(result&&result.ok){var next=safeReturnPath(routeQuery().next);var uAfter=currentUser();if(next==='admin'&&(!uAfter||uAfter.role!=='admin'))next='account';navigate(next||'account');}else if(msg)msg.innerHTML='<p class="alert-err" style="margin:0">'+esc((result&&result.message)||'登入失敗，請稍後再試。')+'</p>';}).catch(function(err){if(btn)btn.disabled=false;if(msg)msg.innerHTML='<p class="alert-err" style="margin:0">'+esc(cloudErrorMessage(err))+'</p>';});return;}
-  if(formId==='submitForm'){e.preventDefault();var fd2=new FormData(e.target);var eventModeNew=!document.getElementById('eventNew').classList.contains('hidden');var artistModeNew=!document.getElementById('artistNew').classList.contains('hidden');var finalEvent=eventModeNew?String(fd2.get('newEventName')||'').trim():String(fd2.get('eventName')||'');var finalArtist=artistModeNew?String(fd2.get('newArtist')||'').trim():String(fd2.get('artist')||'');var msg2=document.getElementById('submitMsg');if(!finalEvent||!finalArtist){msg2.innerHTML='<div class="alert-err">請選擇或填寫活動名稱與歌手／團體</div>';scrollToElement(msg2,{instant:true});return;}var postUrl=String(fd2.get('postUrl')||'').trim();if(!/^https?:\/\//i.test(postUrl)){msg2.innerHTML='<div class="alert-err">應援貼文連結請以 http:// 或 https:// 開頭</div>';scrollToElement(msg2,{instant:true});return;}var organizerIg=String(fd2.get('organizerIg')||'').trim().replace(/^@+/,'').trim();if(!organizerIg){msg2.innerHTML='<div class="alert-err">請填寫發起者／歌迷會 IG 帳號</div>';scrollToElement(msg2,{instant:true});return;}organizerIg='@'+organizerIg;var contactIg=String(fd2.get('contactIg')||'').trim().replace(/^@+/,'').trim();if(!contactIg){msg2.innerHTML='<div class="alert-err">請填寫主辦方聯絡 IG 帳號（僅供審批核實，不會公開）</div>';scrollToElement(msg2,{instant:true});return;}contactIg='@'+contactIg;var dates=normalizeDateList(submitSelectedDates);if(!dates.length)dates=normalizeDateList(String(fd2.get('dates')||'').split(/[,，\s]+/));if(!dates.length){msg2.innerHTML='<div class="alert-err">請至少選擇一個活動日期</div>';scrollToElement(msg2,{instant:true});return;}var location=String(fd2.get('location')||'').trim();if(!location){msg2.innerHTML='<div class="alert-err">請填寫派發位置</div>';scrollToElement(msg2,{instant:true});return;}var region=String(fd2.get('region')||'').trim();if(!region){msg2.innerHTML='<div class="alert-err">請選擇表演場地或地區</div>';scrollToElement(msg2,{instant:true});return;}if(region==='其他'){var regionOther=String(fd2.get('regionOther')||'').trim();if(!regionOther){msg2.innerHTML='<div class="alert-err">請註明具體場地</div>';scrollToElement(msg2,{instant:true});return;}region=regionOther;}var name=String(fd2.get('name')||'').trim();var payload={name:name,description:String(fd2.get('description')||'').trim()||name,quota:String(fd2.get('quota')||'').trim(),eventName:finalEvent,artist:finalArtist,type:String(fd2.get('type')),region:region,location:location,date:dates[0],dates:dates,organizerIg:organizerIg,contactIg:contactIg,postUrl:postUrl,details:String(fd2.get('details')||'').trim(),dispenseStatus:'distributing'};if(submitLocationPhotos.length)payload.locationPhotos=submitLocationPhotos.slice(0,SUBMIT_PHOTO_MAX);if(submitItemPhotos.length)payload.itemPhotos=submitItemPhotos.slice(0,SUBMIT_PHOTO_MAX);var submitBtn=e.target.querySelector('[type="submit"]');if(submitBtn)submitBtn.disabled=true;msg2.innerHTML='<div class="muted">正在提交至共用資料庫…</div>';Promise.resolve(submitSupport(payload)).then(function(result2){if(submitBtn)submitBtn.disabled=false;if(result2&&result2.ok){submitFlash={message:result2.message,id:result2.id,loggedIn:!!currentUser(),telegramToken:result2.telegramToken||''};submitSelectedDates=[];submitLocationPhotos=[];submitItemPhotos=[];submitCalCursor=null;clearSubmitPhotoMsgs();render();requestAnimationFrame(function(){requestAnimationFrame(function(){var msg=document.getElementById('submitMsg');var ok=msg&&msg.querySelector('.alert-ok');if(ok){ok.setAttribute('tabindex','-1');scrollToElement(ok,{instant:true});try{ok.focus({preventScroll:true});}catch(err){try{ok.focus();}catch(err2){}}}else scrollToY(0,{instant:true});});});}else{msg2.innerHTML='<div class="alert-err">'+esc((result2&&result2.message)||'未能提交，請稍後再試。')+'</div>';scrollToElement(msg2,{instant:true});}}).catch(function(err){if(submitBtn)submitBtn.disabled=false;msg2.innerHTML='<div class="alert-err">'+esc(cloudErrorMessage(err))+'</div>';scrollToElement(msg2,{instant:true});});return;}
+  if(formId==='submitForm'){e.preventDefault();var fd2=new FormData(e.target);var eventModeNew=!document.getElementById('eventNew').classList.contains('hidden');var artistModeNew=!document.getElementById('artistNew').classList.contains('hidden');var finalEvent=eventModeNew?String(fd2.get('newEventName')||'').trim():String(fd2.get('eventName')||'');var finalArtist=artistModeNew?String(fd2.get('newArtist')||'').trim():String(fd2.get('artist')||'');var msg2=document.getElementById('submitMsg');if(!finalEvent||!finalArtist){msg2.innerHTML='<div class="alert-err">請選擇或填寫活動名稱與歌手／團體</div>';scrollToElement(msg2,{instant:true});return;}var postUrl=String(fd2.get('postUrl')||'').trim();if(!/^https?:\/\//i.test(postUrl)){msg2.innerHTML='<div class="alert-err">應援貼文連結請以 http:// 或 https:// 開頭</div>';scrollToElement(msg2,{instant:true});return;}var organizerIg=String(fd2.get('organizerIg')||'').trim().replace(/^@+/,'').trim();if(!organizerIg){msg2.innerHTML='<div class="alert-err">請填寫發起者／歌迷會 IG 帳號</div>';scrollToElement(msg2,{instant:true});return;}organizerIg='@'+organizerIg;var contactIg=String(fd2.get('contactIg')||'').trim().replace(/^@+/,'').trim();if(!contactIg){msg2.innerHTML='<div class="alert-err">請填寫主辦方聯絡 IG 帳號（僅供審批核實，不會公開）</div>';scrollToElement(msg2,{instant:true});return;}contactIg='@'+contactIg;var dates=normalizeDateList(submitSelectedDates);if(!dates.length)dates=normalizeDateList(String(fd2.get('dates')||'').split(/[,，\s]+/));if(!dates.length){msg2.innerHTML='<div class="alert-err">請至少選擇一個活動日期</div>';scrollToElement(msg2,{instant:true});return;}var location=String(fd2.get('location')||'').trim();if(!location){msg2.innerHTML='<div class="alert-err">請填寫派發位置</div>';scrollToElement(msg2,{instant:true});return;}var region=String(fd2.get('region')||'').trim();if(!region){msg2.innerHTML='<div class="alert-err">請選擇表演場地或地區</div>';scrollToElement(msg2,{instant:true});return;}if(region==='其他'){var regionOther=String(fd2.get('regionOther')||'').trim();if(!regionOther){msg2.innerHTML='<div class="alert-err">請註明具體場地</div>';scrollToElement(msg2,{instant:true});return;}region=regionOther;}var name=String(fd2.get('name')||'').trim();var payload={name:name,description:String(fd2.get('description')||'').trim()||name,quota:String(fd2.get('quota')||'').trim(),eventName:finalEvent,artist:finalArtist,type:String(fd2.get('type')),region:region,location:location,date:dates[0],dates:dates,organizerIg:organizerIg,contactIg:contactIg,postUrl:postUrl,details:String(fd2.get('details')||'').trim(),dispenseStatus:'distributing'};if(submitLocationPhotos.length)payload.locationPhotos=submitLocationPhotos.slice(0,SUBMIT_PHOTO_MAX);if(submitItemPhotos.length)payload.itemPhotos=submitItemPhotos.slice(0,SUBMIT_PHOTO_MAX);var submitBtn=e.target.querySelector('[type="submit"]');if(submitBtn)submitBtn.disabled=true;msg2.innerHTML='<div class="muted">正在提交至共用資料庫…</div>';Promise.resolve(submitSupport(payload)).then(function(result2){if(submitBtn)submitBtn.disabled=false;if(result2&&result2.ok){submitFlash={message:result2.message,id:result2.id,loggedIn:!!currentUser(),telegramToken:result2.telegramToken||'',editToken:result2.editToken||''};submitSelectedDates=[];submitLocationPhotos=[];submitItemPhotos=[];submitCalCursor=null;clearSubmitPhotoMsgs();render();requestAnimationFrame(function(){requestAnimationFrame(function(){var msg=document.getElementById('submitMsg');var ok=msg&&msg.querySelector('.alert-ok');if(ok){ok.setAttribute('tabindex','-1');scrollToElement(ok,{instant:true});try{ok.focus({preventScroll:true});}catch(err){try{ok.focus();}catch(err2){}}}else scrollToY(0,{instant:true});});});}else{msg2.innerHTML='<div class="alert-err">'+esc((result2&&result2.message)||'未能提交，請稍後再試。')+'</div>';scrollToElement(msg2,{instant:true});}}).catch(function(err){if(submitBtn)submitBtn.disabled=false;msg2.innerHTML='<div class="alert-err">'+esc(cloudErrorMessage(err))+'</div>';scrollToElement(msg2,{instant:true});});return;}
   if(formId==='adminSupportForm'){e.preventDefault();saveAdminSupportFromForm(e.target);return;}
   if(formId==='bannerForm'){e.preventDefault();var fd3=new FormData(e.target);var id3=String(fd3.get('id')||'')||uid();var expiry3=String(fd3.get('expiryDate')||'').trim();upsertBanner({id:id3,title:String(fd3.get('title')||''),subtitle:String(fd3.get('subtitle')||''),imageUrl:String(fd3.get('imageUrl')||''),link:String(fd3.get('link')||'#/'),gradient:String(fd3.get('gradient')||GRADIENT_OPTIONS[0]),order:Number(fd3.get('order')||1),active:e.target.active.checked,expiryDate:isYmd(expiry3)?expiry3:''});return;}
   if(formId==='eventForm'){e.preventDefault();var fd4=new FormData(e.target);var id4=String(fd4.get('id')||'')||uid();upsertEvent({id:id4,date:String(fd4.get('date')||''),title:String(fd4.get('title')||''),type:String(fd4.get('type')||'birthday'),artist:String(fd4.get('artist')||''),venueOrRegion:String(fd4.get('venueOrRegion')||''),notes:String(fd4.get('notes')||''),source:'admin'});return;}
@@ -4793,6 +4919,11 @@ document.addEventListener('change',function(e){
 });
 document.addEventListener('input',function(e){
   if(e.target&&e.target.id==='communityStarName'){var k=document.getElementById('communityStarKnown');if(k)k.classList.toggle('hidden',!communityKnownArtist(e.target.value));}
+});
+document.addEventListener('submit',function(e){
+  var fid=e.target&&e.target.id;
+  if(fid==='manageCodeForm'){e.preventDefault();var code=extractManageCode(new FormData(e.target).get('code'));if(!code){var er=document.getElementById('manageCodeErr');if(er)er.innerHTML='<div class="alert-err">請貼上完整嘅管理連結或管理代碼。</div>';return;}navigate('manage?t='+encodeURIComponent(code));return;}
+  if(fid==='manageLocForm'){e.preventDefault();var loc=String(new FormData(e.target).get('location')||'').trim();if(!loc){showAppToast('請輸入派發地點');return;}submitterManageCall('submitter_update_location',{p_location:loc},'已更新派發地點，公開頁面已即時顯示新地點');return;}
 });
 document.addEventListener('submit',function(e){
   if(e.target&&e.target.id==='communityForm'){e.preventDefault();handleCommunitySubmit(e.target);}
