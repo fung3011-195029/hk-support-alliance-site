@@ -2061,6 +2061,7 @@ function loadSubmitterManage(force){
   if(!force&&submitterManage.key===key&&(submitterManage.loading||submitterManage.loaded))return;
   submitterManage={key:key,loading:true,loaded:false,data:null,error:'',msg:'',busy:false};
   var args=submitterManageArgs();
+  if(args.p_support_id!==undefined&&!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(args.p_support_id)){submitterManage.loading=false;submitterManage.loaded=true;submitterManage.error=submitterErrText(null);return;}
   var tries=0;
   (function waitCloud(){if(!sb&&!cloud.error&&tries<40){tries++;setTimeout(waitCloud,250);return;} return ensureCloud().then(function(){return sb.rpc('submitter_get_support',args);}).then(function(res){
     if(submitterManage.key!==key)return;
@@ -2082,7 +2083,7 @@ function pageManage(){
     var list=ids.length?'<section class="card"><h2 style="margin:0 0 .6rem;font-size:1.05rem">呢部裝置保存咗嘅投稿</h2><ul style="margin:0;padding-left:1.1rem">'+ids.map(function(id){var s=saved[id]||{};return '<li style="margin:.35rem 0"><a class="linkish" href="#/manage?t='+esc(encodeURIComponent(s.t||''))+'">'+esc(s.name||('提交編號 '+id))+'</a></li>';}).join('')+'</ul></section>':'';
     return '<div style="max-width:40rem;margin:0 auto" class="space-y">'+head+list+
       '<form class="card space-y" id="manageCodeForm"><div><label class="label" for="manageCode">貼上管理連結或管理代碼</label><input class="field" id="manageCode" name="code" required placeholder="投稿成功頁顯示嘅管理連結或代碼" autocomplete="off" /></div><div id="manageCodeErr"></div><button type="submit" class="btn-primary">開啟</button></form>'+
-      '<p class="muted" style="font-size:.8rem">管理連結／代碼只會喺投稿成功頁顯示一次。如果冇保存，可以用同一部裝置、同一個瀏覽器喺上面「呢部裝置保存咗嘅投稿」開啟；已登入投稿嘅，亦可以喺「帳戶 → 我的投稿」管理。</p></div>';
+      '<p class="muted" style="font-size:.8rem">管理連結／代碼只會喺投稿成功頁顯示一次。'+(ids.length?'如果冇保存連結，可以用同一部裝置、同一個瀏覽器喺上面「呢部裝置保存咗嘅投稿」開啟；':'')+'已登入投稿嘅，亦可以喺「帳戶 → 我的投稿」管理。</p></div>';
   }
   loadSubmitterManage(false);
   var m=submitterManage;
