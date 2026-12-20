@@ -2480,6 +2480,7 @@ function addSiteReport(id,kind){
   if(kind!=='soldout'&&kind!=='restocking')return;
   var item=(data.supports||[]).find(function(s){return s.id===id;});
   if(!item)return;
+  if(inferDispenseStatus(item)==='ended'){showAppToast('活動已結束，無需回報派發狀態。');return;}
   normalizeSupportUpgradeFields(item);
   var guardKey=id+'|'+kind,now=Date.now();
   if(addSiteReport._guard&&addSiteReport._guard[guardKey]&&now-addSiteReport._guard[guardKey]<4000){
@@ -3120,7 +3121,7 @@ function supportModalHtml(item,showStatus){
   if(st==='ended')actions+='<span class="muted" style="font-size:.8rem">活動已結束，無需回報派發狀態。</span>';
   actions+='<button type="button" class="btn-secondary" data-action="copy-cheatsheet" data-support-id="'+esc(item.id)+'">📋 一鍵複製應援懶人包</button>';
   actions+='<button type="button" class="btn-secondary" data-action="download-ics" data-support-id="'+esc(item.id)+'">📅 加入日曆 (.ics)</button>';
-  actions+='<div class="support-modal-report"><span class="report-label">📢 回報現場狀況（如：已派完／需補貨）</span>'+
+  if(st!=='ended')actions+='<div class="support-modal-report"><span class="report-label">📢 回報現場狀況（如：已派完／需補貨）</span>'+
     '<button type="button" class="btn-secondary" data-site-report="soldout" data-support-id="'+esc(item.id)+'">已派完</button>'+
     '<button type="button" class="btn-secondary" data-site-report="restocking" data-support-id="'+esc(item.id)+'">需補貨</button></div>';
   return '<div class="support-modal-dialog" role="document"><div class="support-modal-hero"'+(supportCoverSlides(item).length>1?' data-cover-carousel="'+esc(item.id)+'-modal" data-cover-idx="0"':'')+'>'+supportCoverInner(item)+
