@@ -3341,7 +3341,7 @@ function pageSubmit(){
     flashHtml='<div class="alert-ok"><p style="margin:0;font-weight:600">'+esc(msg)+'</p>'+(sid?'<p style="margin:.45rem 0 0;font-size:.95rem">提交編號：<code>'+esc(sid)+'</code></p>':'')+(tgLink?'<p style="margin:.75rem 0 0;font-size:.95rem">想喺 Telegram 收到投稿確認／審批結果？撳下面開啟機械人「香港應援聯盟 by EyesOnMedia」，再撳 Start：</p><p style="margin:.45rem 0 0"><a class="btn-primary" href="'+esc(tgLink)+'" target="_blank" rel="noopener noreferrer">喺 Telegram 接收投稿確認</a></p><p class="muted" style="margin:.45rem 0 0;font-size:.75rem">唔使填 Telegram 用戶名。唔撳就唔會用 Telegram 通知你。</p>':'')+(logged?'<p style="margin:.45rem 0 0"><a href="#/account" class="linkish" data-nav>查看我的投稿</a></p>':'<p style="margin:.45rem 0 0" class="muted">請保存此編號以便查詢審批進度。無需登入亦可投稿；管理員審批後就會喺共用列表公開。</p>')+editHtml+'<p class="muted" style="margin:.45rem 0 0;font-size:.75rem">你提交嘅內容會按 <a href="#/legal" class="linkish" data-nav>條款與私隱</a> 處理。</p><p style="margin:.75rem 0 0"><a class="btn-secondary" href="#/" data-nav>返回主頁</a></p></div>';
   }
   return '<div style="max-width:40rem;margin:0 auto" class="space-y">'+cloudNoticeHtml()+'<div id="submitIntro"><h1 class="page-title">應援投稿</h1><p class="page-sub">無需登入亦可提交。提交後狀態為「待審批」，管理員核准後先至會喺列表公開。標有 * 為必填。'+(u?' 已登入嘅投稿會同時記入你嘅帳戶紀錄。':' 若要在帳戶查看投稿紀錄，可先登入再提交。')+'</p></div><div id="submitMsg">'+flashHtml+'</div>'+
-    '<form class="card space-y" id="submitForm"><div><label class="label" for="submitName">物資名稱 / 說明 *</label><input class="field" id="submitName" name="name" required placeholder="例如：應援扇 + 貼紙包" /></div>'+
+    '<form class="card space-y" id="submitForm" novalidate><div><label class="label" for="submitName">物資名稱 / 說明 *</label><input class="field" id="submitName" name="name" required placeholder="例如：應援扇 + 貼紙包" /></div>'+
     '<div><label class="label" for="submitDescription">簡短說明（可選）</label><input class="field" id="submitDescription" name="description" placeholder="預設同物資名稱" /></div>'+
     '<div><label class="label" for="submitQuota">物資數量 / 配額 *</label><input class="field" id="submitQuota" name="quota" required placeholder="例如：500 份（每場 250）" /></div>'+
     '<div><label class="label" for="eventFilter">活動名稱 *</label><div class="mode-toggle"><button type="button" class="on" data-emode="select">選擇現有活動</button><span class="sep">|</span><button type="button" data-emode="new">自行添加新活動</button></div>'+
@@ -3375,7 +3375,7 @@ function pageSubmit(){
     '<label class="btn-secondary btn-sm" for="submitItemPhotos">選擇實物照</label><span class="muted" id="itemPhotoFileLabel" style="font-size:.8125rem">未選擇檔案</span></div>'+
     '<div class="loc-previews" id="itemPhotoPreviews"></div><p class="muted" id="itemPhotoHint" style="font-size:.75rem;margin:.35rem 0 0"></p></div></div></div>'+
     '<div><span class="label" id="submitDateLabel">活動日期 *</span><p class="muted" style="font-size:.75rem;margin:0 0 .5rem">可先用開始／結束日期一鍵加入連續日子，亦可喺月曆撳單日增減。至少選一日。</p>'+
-    '<div class="date-range-row"><div><label class="label" for="submitRangeFrom">開始日期</label><input type="date" class="field" id="submitRangeFrom" /></div><div><label class="label" for="submitRangeTo">結束日期</label><input type="date" class="field" id="submitRangeTo" /></div><div class="date-range-actions"><button type="button" class="btn-secondary" id="submitAddRange">一鍵加入區間</button></div></div>'+
+    '<div class="date-range-row"><div><label class="label" for="submitRangeFrom">開始日期</label><input type="date" class="field" id="submitRangeFrom" form="submitRangeDetached" /></div><div><label class="label" for="submitRangeTo">結束日期</label><input type="date" class="field" id="submitRangeTo" form="submitRangeDetached" /></div><div class="date-range-actions"><button type="button" class="btn-secondary" id="submitAddRange">一鍵加入區間</button></div></div>'+
     '<input type="hidden" name="dates" id="submitDates" value="" />'+
     '<div class="mini-cal" id="submitCalWrap" role="group" aria-labelledby="submitDateLabel"></div></div>'+
     '<div><label class="label" for="submitIg">發起者 / 歌迷會 IG *</label><input class="field" id="submitIg" name="organizerIg" required value="@" placeholder="@your_support_ig" /><p class="muted" style="font-size:.75rem;margin:.35rem 0 0">會公開顯示俾粉絲聯絡同查證。</p></div>'+
@@ -3927,6 +3927,7 @@ function scrollLegalSection(sec){
 function afterRender(path){
   if(path===''||path==='home'){var el=document.getElementById('bannerCarousel');if(el){var banners=carouselSlides();updateBannerDom(el);startBannerTimer(banners.length);}}
   else if(bannerTimer){clearInterval(bannerTimer);bannerTimer=null;}
+  if(path==='submit'&&submitDraftPending){var sdp=submitDraftPending;submitDraftPending=null;restoreSubmitDraft(sdp);}
   if(path==='submit'){comboUi.event={open:false,hi:-1,names:[]};comboUi.artist={open:false,hi:-1,names:[]};renderSubmitCalendar();renderLocPhotoPreviews();syncComboClear('event');syncComboClear('artist');syncComboValidity('event');syncComboValidity('artist');syncRegionOther();}
 }
 function canonicalizePath(path){
@@ -4039,6 +4040,117 @@ function scrollCalDayPanel(revealPanel){
     });
   });
 }
+
+var submitDraftPending=null,submitDraftDiscard=false;
+var SUBMIT_DRAFT_IDS=['submitName','submitDescription','submitQuota','eventSelect','eventFilter','eventNew','artistSelect','artistFilter','artistNew','typeSelect','regionSelect','regionOther','submitLocation','submitRangeFrom','submitRangeTo','submitIg','submitContactIg','submitPostUrl','submitDetails'];
+function captureSubmitDraft(){
+  var form=document.getElementById('submitForm');
+  if(!form)return null;
+  var d={values:{},eventNewMode:false,artistNewMode:false,msg:null,focus:null};
+  SUBMIT_DRAFT_IDS.forEach(function(id){var el=document.getElementById(id);if(el)d.values[id]=el.value;});
+  var en=document.getElementById('eventNew'),an=document.getElementById('artistNew');
+  d.eventNewMode=!!(en&&!en.classList.contains('hidden'));
+  d.artistNewMode=!!(an&&!an.classList.contains('hidden'));
+  var msg=document.getElementById('submitMsg');
+  if(msg&&msg.querySelector('[data-submit-validate],.alert-err'))d.msg=msg.innerHTML;
+  var ae=document.activeElement;
+  if(ae&&ae.id&&(form.contains(ae)||ae.id==='submitRangeFrom'||ae.id==='submitRangeTo')){
+    d.focus={id:ae.id};
+    try{if(ae.selectionStart!=null&&ae.type!=='date'){d.focus.start=ae.selectionStart;d.focus.end=ae.selectionEnd;}}catch(err){}
+  }
+  d.dates=submitSelectedDates.slice();
+  d.locPhotos=submitLocationPhotos.slice();
+  d.itemPhotos=submitItemPhotos.slice();
+  d.calCursor=submitCalCursor;
+  d.photoMsg=submitPhotoMsg;
+  return d;
+}
+function restoreSubmitDraft(d){
+  if(!d||!document.getElementById('submitForm'))return;
+  submitSelectedDates=d.dates||[];
+  submitLocationPhotos=d.locPhotos||[];
+  submitItemPhotos=d.itemPhotos||[];
+  submitCalCursor=d.calCursor||null;
+  if(d.photoMsg)submitPhotoMsg=d.photoMsg;
+  if(d.eventNewMode){
+    document.querySelectorAll('[data-emode]').forEach(function(b){b.classList.toggle('on',b.getAttribute('data-emode')==='new');});
+    var ec=document.getElementById('eventCombo'),en=document.getElementById('eventNew'),ef=document.getElementById('eventFilter');
+    if(ec)ec.classList.add('hidden');
+    if(en){en.classList.remove('hidden');en.required=true;}
+    if(ef){ef.removeAttribute('required');ef.setCustomValidity('');}
+  }
+  if(d.artistNewMode){
+    document.querySelectorAll('[data-amode]').forEach(function(b){b.classList.toggle('on',b.getAttribute('data-amode')==='new');});
+    var ac=document.getElementById('artistCombo'),an=document.getElementById('artistNew'),af=document.getElementById('artistFilter');
+    if(ac)ac.classList.add('hidden');
+    if(an){an.classList.remove('hidden');an.required=true;}
+    if(af){af.removeAttribute('required');af.setCustomValidity('');}
+  }
+  var typeEl=document.getElementById('typeSelect');
+  if(typeEl&&d.values.typeSelect!=null){typeEl.value=d.values.typeSelect;syncRegionOptions(typeEl.value);}
+  SUBMIT_DRAFT_IDS.forEach(function(id){
+    if(id==='typeSelect')return;
+    var el=document.getElementById(id);
+    if(!el||d.values[id]==null)return;
+    if(id==='regionSelect'&&d.values[id]){
+      var has=[].some.call(el.options,function(o){return o.value===d.values[id];});
+      if(!has)return;
+    }
+    el.value=d.values[id];
+  });
+  syncRegionOther();
+  if(d.values.regionOther!=null&&document.getElementById('regionOther')&&document.getElementById('regionSelect').value==='其他')document.getElementById('regionOther').value=d.values.regionOther;
+  renderSubmitCalendar();
+  renderLocPhotoPreviews();
+  syncComboClear('event');syncComboClear('artist');
+  syncComboValidity('event');syncComboValidity('artist');
+  if(d.msg){var msg=document.getElementById('submitMsg');if(msg&&!msg.querySelector('.alert-ok'))msg.innerHTML=d.msg;}
+  if(d.focus){
+    var fe=document.getElementById(d.focus.id);
+    if(fe&&!fe.classList.contains('hidden')){
+      try{fe.focus({preventScroll:true});}catch(err){try{fe.focus();}catch(e2){}}
+      if(d.focus.start!=null&&fe.setSelectionRange){try{fe.setSelectionRange(d.focus.start,d.focus.end);}catch(err){}}
+    }
+  }
+}
+function submitFieldProblem(){
+  var g=function(id){var el=document.getElementById(id);return el?String(el.value||'').trim():'';};
+  var el=function(id){return document.getElementById(id);};
+  if(!g('submitName'))return {el:el('submitName'),msg:'請填寫「物資名稱 / 說明」。'};
+  if(!g('submitQuota'))return {el:el('submitQuota'),msg:'請填寫「物資數量 / 配額」。'};
+  var eventModeNew=!el('eventNew').classList.contains('hidden');
+  var artistModeNew=!el('artistNew').classList.contains('hidden');
+  if(eventModeNew?!g('eventNew'):!g('eventSelect'))return {el:eventModeNew?el('eventNew'):el('eventFilter'),msg:eventModeNew?'請填寫新活動名稱。':'請選擇活動名稱。'};
+  if(artistModeNew?!g('artistNew'):!g('artistSelect'))return {el:artistModeNew?el('artistNew'):el('artistFilter'),msg:artistModeNew?'請填寫歌手／團體名稱。':'請選擇歌手／團體。'};
+  if(!g('regionSelect'))return {el:el('regionSelect'),msg:'請選擇表演場地或地區。'};
+  if(g('regionSelect')==='其他'&&!g('regionOther'))return {el:el('regionOther'),msg:'請註明具體場地。'};
+  if(!g('submitLocation'))return {el:el('submitLocation'),msg:'請填寫派發位置。'};
+  var dates=normalizeDateList(submitSelectedDates);
+  if(!dates.length)dates=normalizeDateList(String((el('submitDates')||{}).value||'').split(/[,，\s]+/));
+  if(!dates.length)return {el:el('submitRangeFrom'),scroll:el('submitCalWrap'),msg:'請至少選擇一個活動日期。'};
+  if(!g('submitIg').replace(/^@+/,'').trim())return {el:el('submitIg'),msg:'請填寫發起者／歌迷會 IG 帳號。'};
+  if(!g('submitContactIg').replace(/^@+/,'').trim())return {el:el('submitContactIg'),msg:'請填寫主辦方聯絡 IG 帳號（僅供審批核實，不會公開）。'};
+  var url=g('submitPostUrl');
+  if(!url)return {el:el('submitPostUrl'),msg:'請填寫「應援貼文連結」。'};
+  if(!/^https?:\/\//i.test(url))return {el:el('submitPostUrl'),msg:'應援貼文連結請以 http:// 或 https:// 開頭。'};
+  var pu=el('submitPostUrl');
+  if(pu&&pu.validity&&pu.validity.typeMismatch)return {el:pu,msg:'應援貼文連結請以 http:// 或 https:// 開頭。'};
+  return null;
+}
+function showSubmitProblem(p){
+  var msg=document.getElementById('submitMsg');
+  if(msg)msg.innerHTML='<div class="alert-err" data-submit-validate>'+esc(p.msg)+'</div>';
+  var target=p.el;
+  var lab=target&&target.id?document.querySelector('label[for="'+target.id+'"]'):null;
+  var scrollEl=p.scroll||lab||target;
+  if(target&&target.id==='submitRangeFrom')scrollEl=document.getElementById('submitDateLabel')||scrollEl;
+  if(msg&&scrollEl&&msg.querySelector('[data-submit-validate]')){
+    var gapM=scrollEl.getBoundingClientRect().top-msg.getBoundingClientRect().top;
+    if(gapM>=0&&gapM<window.innerHeight*0.6)scrollEl=msg;
+  }
+  if(scrollEl)scrollToElement(scrollEl,{instant:true});
+  if(target){try{target.focus({preventScroll:true});}catch(err){try{target.focus();}catch(e2){}}}
+}
 function render(opts){
   opts=opts||{};
   var path=canonicalizePath(route());
@@ -4058,7 +4170,7 @@ function render(opts){
   var main=document.getElementById('main'),html='';
   try{
     if(path===''||path==='home')html=pageHome();
-    else if(path==='submit'){if(!opts.keepScroll){submitSelectedDates=[];submitLocationPhotos=[];submitItemPhotos=[];submitCalCursor=null;clearSubmitPhotoMsgs();}html=pageSubmit();}
+    else if(path==='submit'){if(entering||submitDraftDiscard){submitSelectedDates=[];submitLocationPhotos=[];submitItemPhotos=[];submitCalCursor=null;clearSubmitPhotoMsgs();submitDraftPending=null;}else{submitDraftPending=captureSubmitDraft();}submitDraftDiscard=false;html=pageSubmit();}
     else if(path==='supports')html=pageSupports();
     else if(path==='calendar')html=pageCalendar();
     else if(path==='contribute')html=pageContribute();
@@ -4479,7 +4591,7 @@ document.addEventListener('submit',function(e){
   if(formId==='homeSearchForm'){e.preventDefault();var hq=e.target.q?e.target.q.value:(document.getElementById('homeSearchInput')&&document.getElementById('homeSearchInput').value)||'';applySupportSearch(hq,'');return;}
   if(formId==='seatViewForm'){e.preventDefault();seatCode=String(e.target.seat.value||'').trim();var url=buildFlytixUrl(seatVenue,seatMode,seatCode);window.open(url,'_blank','noopener,noreferrer');render();return;}
   if(formId==='loginForm'){e.preventDefault();var fd=new FormData(e.target);var msg=document.getElementById('loginMsg');var btn=e.target.querySelector('[type="submit"]');if(btn)btn.disabled=true;if(msg)msg.innerHTML='<p class="muted" style="margin:0">正在處理…</p>';var job=loginMode==='login'?login(fd.get('email'),fd.get('password')):register(fd.get('email'),fd.get('password'),fd.get('displayName'));Promise.resolve(job).then(function(result){if(btn)btn.disabled=false;if(result&&result.ok){var next=safeReturnPath(routeQuery().next);var uAfter=currentUser();if(next==='admin'&&(!uAfter||uAfter.role!=='admin'))next='account';navigate(next||'account');}else if(msg)msg.innerHTML='<p class="alert-err" style="margin:0">'+esc((result&&result.message)||'登入失敗，請稍後再試。')+'</p>';}).catch(function(err){if(btn)btn.disabled=false;if(msg)msg.innerHTML='<p class="alert-err" style="margin:0">'+esc(cloudErrorMessage(err))+'</p>';});return;}
-  if(formId==='submitForm'){e.preventDefault();var fd2=new FormData(e.target);var eventModeNew=!document.getElementById('eventNew').classList.contains('hidden');var artistModeNew=!document.getElementById('artistNew').classList.contains('hidden');var finalEvent=eventModeNew?String(fd2.get('newEventName')||'').trim():String(fd2.get('eventName')||'');var finalArtist=artistModeNew?String(fd2.get('newArtist')||'').trim():String(fd2.get('artist')||'');var msg2=document.getElementById('submitMsg');if(!finalEvent||!finalArtist){msg2.innerHTML='<div class="alert-err">請選擇或填寫活動名稱與歌手／團體</div>';scrollToElement(msg2,{instant:true});return;}var postUrl=String(fd2.get('postUrl')||'').trim();if(!/^https?:\/\//i.test(postUrl)){msg2.innerHTML='<div class="alert-err">應援貼文連結請以 http:// 或 https:// 開頭</div>';scrollToElement(msg2,{instant:true});return;}var organizerIg=String(fd2.get('organizerIg')||'').trim().replace(/^@+/,'').trim();if(!organizerIg){msg2.innerHTML='<div class="alert-err">請填寫發起者／歌迷會 IG 帳號</div>';scrollToElement(msg2,{instant:true});return;}organizerIg='@'+organizerIg;var contactIg=String(fd2.get('contactIg')||'').trim().replace(/^@+/,'').trim();if(!contactIg){msg2.innerHTML='<div class="alert-err">請填寫主辦方聯絡 IG 帳號（僅供審批核實，不會公開）</div>';scrollToElement(msg2,{instant:true});return;}contactIg='@'+contactIg;var dates=normalizeDateList(submitSelectedDates);if(!dates.length)dates=normalizeDateList(String(fd2.get('dates')||'').split(/[,，\s]+/));if(!dates.length){msg2.innerHTML='<div class="alert-err">請至少選擇一個活動日期</div>';scrollToElement(msg2,{instant:true});return;}var location=String(fd2.get('location')||'').trim();if(!location){msg2.innerHTML='<div class="alert-err">請填寫派發位置</div>';scrollToElement(msg2,{instant:true});return;}var region=String(fd2.get('region')||'').trim();if(!region){msg2.innerHTML='<div class="alert-err">請選擇表演場地或地區</div>';scrollToElement(msg2,{instant:true});return;}if(region==='其他'){var regionOther=String(fd2.get('regionOther')||'').trim();if(!regionOther){msg2.innerHTML='<div class="alert-err">請註明具體場地</div>';scrollToElement(msg2,{instant:true});return;}region=regionOther;}var name=String(fd2.get('name')||'').trim();var payload={name:name,description:String(fd2.get('description')||'').trim()||name,quota:String(fd2.get('quota')||'').trim(),eventName:finalEvent,artist:finalArtist,type:String(fd2.get('type')),region:region,location:location,date:dates[0],dates:dates,organizerIg:organizerIg,contactIg:contactIg,postUrl:postUrl,details:String(fd2.get('details')||'').trim(),dispenseStatus:'distributing'};if(submitLocationPhotos.length)payload.locationPhotos=submitLocationPhotos.slice(0,SUBMIT_PHOTO_MAX);if(submitItemPhotos.length)payload.itemPhotos=submitItemPhotos.slice(0,SUBMIT_PHOTO_MAX);var submitBtn=e.target.querySelector('[type="submit"]');if(submitBtn)submitBtn.disabled=true;msg2.innerHTML='<div class="muted">正在提交至共用資料庫…</div>';Promise.resolve(submitSupport(payload)).then(function(result2){if(submitBtn)submitBtn.disabled=false;if(result2&&result2.ok){submitFlash={message:result2.message,id:result2.id,loggedIn:!!currentUser(),telegramToken:result2.telegramToken||'',editToken:result2.editToken||''};submitSelectedDates=[];submitLocationPhotos=[];submitItemPhotos=[];submitCalCursor=null;clearSubmitPhotoMsgs();render();requestAnimationFrame(function(){requestAnimationFrame(function(){var msg=document.getElementById('submitMsg');var ok=msg&&msg.querySelector('.alert-ok');if(ok){ok.setAttribute('tabindex','-1');scrollToElement(ok,{instant:true});try{ok.focus({preventScroll:true});}catch(err){try{ok.focus();}catch(err2){}}}else scrollToY(0,{instant:true});});});}else{msg2.innerHTML='<div class="alert-err">'+esc((result2&&result2.message)||'未能提交，請稍後再試。')+'</div>';scrollToElement(msg2,{instant:true});}}).catch(function(err){if(submitBtn)submitBtn.disabled=false;msg2.innerHTML='<div class="alert-err">'+esc(cloudErrorMessage(err))+'</div>';scrollToElement(msg2,{instant:true});});return;}
+  if(formId==='submitForm'){e.preventDefault();var problem=submitFieldProblem();if(problem){showSubmitProblem(problem);return;}var fd2=new FormData(e.target);var eventModeNew=!document.getElementById('eventNew').classList.contains('hidden');var artistModeNew=!document.getElementById('artistNew').classList.contains('hidden');var finalEvent=eventModeNew?String(fd2.get('newEventName')||'').trim():String(fd2.get('eventName')||'');var finalArtist=artistModeNew?String(fd2.get('newArtist')||'').trim():String(fd2.get('artist')||'');var msg2=document.getElementById('submitMsg');if(!finalEvent||!finalArtist){msg2.innerHTML='<div class="alert-err">請選擇或填寫活動名稱與歌手／團體</div>';scrollToElement(msg2,{instant:true});return;}var postUrl=String(fd2.get('postUrl')||'').trim();if(!/^https?:\/\//i.test(postUrl)){showSubmitProblem({el:document.getElementById('submitPostUrl'),msg:'應援貼文連結請以 http:// 或 https:// 開頭'});return;}var organizerIg=String(fd2.get('organizerIg')||'').trim().replace(/^@+/,'').trim();if(!organizerIg){showSubmitProblem({el:document.getElementById('submitIg'),msg:'請填寫發起者／歌迷會 IG 帳號'});return;}organizerIg='@'+organizerIg;var contactIg=String(fd2.get('contactIg')||'').trim().replace(/^@+/,'').trim();if(!contactIg){showSubmitProblem({el:document.getElementById('submitContactIg'),msg:'請填寫主辦方聯絡 IG 帳號（僅供審批核實，不會公開）'});return;}contactIg='@'+contactIg;var dates=normalizeDateList(submitSelectedDates);if(!dates.length)dates=normalizeDateList(String(fd2.get('dates')||'').split(/[,，\s]+/));if(!dates.length){showSubmitProblem({el:document.getElementById('submitRangeFrom'),scroll:document.getElementById('submitCalWrap'),msg:'請至少選擇一個活動日期'});return;}var location=String(fd2.get('location')||'').trim();if(!location){showSubmitProblem({el:document.getElementById('submitLocation'),msg:'請填寫派發位置'});return;}var region=String(fd2.get('region')||'').trim();if(!region){showSubmitProblem({el:document.getElementById('regionSelect'),msg:'請選擇表演場地或地區'});return;}if(region==='其他'){var regionOther=String(fd2.get('regionOther')||'').trim();if(!regionOther){showSubmitProblem({el:document.getElementById('regionOther'),msg:'請註明具體場地'});return;}region=regionOther;}var name=String(fd2.get('name')||'').trim();var payload={name:name,description:String(fd2.get('description')||'').trim()||name,quota:String(fd2.get('quota')||'').trim(),eventName:finalEvent,artist:finalArtist,type:String(fd2.get('type')),region:region,location:location,date:dates[0],dates:dates,organizerIg:organizerIg,contactIg:contactIg,postUrl:postUrl,details:String(fd2.get('details')||'').trim(),dispenseStatus:'distributing'};if(submitLocationPhotos.length)payload.locationPhotos=submitLocationPhotos.slice(0,SUBMIT_PHOTO_MAX);if(submitItemPhotos.length)payload.itemPhotos=submitItemPhotos.slice(0,SUBMIT_PHOTO_MAX);var submitBtn=e.target.querySelector('[type="submit"]');if(submitBtn)submitBtn.disabled=true;msg2.innerHTML='<div class="muted">正在提交至共用資料庫…</div>';Promise.resolve(submitSupport(payload)).then(function(result2){if(submitBtn)submitBtn.disabled=false;if(result2&&result2.ok){submitFlash={message:result2.message,id:result2.id,loggedIn:!!currentUser(),telegramToken:result2.telegramToken||'',editToken:result2.editToken||''};submitSelectedDates=[];submitLocationPhotos=[];submitItemPhotos=[];submitCalCursor=null;clearSubmitPhotoMsgs();submitDraftDiscard=true;render();requestAnimationFrame(function(){requestAnimationFrame(function(){var msg=document.getElementById('submitMsg');var ok=msg&&msg.querySelector('.alert-ok');if(ok){ok.setAttribute('tabindex','-1');scrollToElement(ok,{instant:true});try{ok.focus({preventScroll:true});}catch(err){try{ok.focus();}catch(err2){}}}else scrollToY(0,{instant:true});});});}else{msg2.innerHTML='<div class="alert-err">'+esc((result2&&result2.message)||'未能提交，請稍後再試。')+'</div>';scrollToElement(msg2,{instant:true});}}).catch(function(err){if(submitBtn)submitBtn.disabled=false;msg2.innerHTML='<div class="alert-err">'+esc(cloudErrorMessage(err))+'</div>';scrollToElement(msg2,{instant:true});});return;}
   if(formId==='adminSupportForm'){e.preventDefault();saveAdminSupportFromForm(e.target);return;}
   if(formId==='bannerForm'){e.preventDefault();var fd3=new FormData(e.target);var id3=String(fd3.get('id')||'')||uid();var expiry3=String(fd3.get('expiryDate')||'').trim();upsertBanner({id:id3,title:String(fd3.get('title')||''),subtitle:String(fd3.get('subtitle')||''),imageUrl:String(fd3.get('imageUrl')||''),link:String(fd3.get('link')||'#/'),gradient:String(fd3.get('gradient')||GRADIENT_OPTIONS[0]),order:Number(fd3.get('order')||1),active:e.target.active.checked,expiryDate:isYmd(expiry3)?expiry3:''});return;}
   if(formId==='eventForm'){e.preventDefault();var fd4=new FormData(e.target);var id4=String(fd4.get('id')||'')||uid();upsertEvent({id:id4,date:String(fd4.get('date')||''),title:String(fd4.get('title')||''),type:String(fd4.get('type')||'birthday'),artist:String(fd4.get('artist')||''),venueOrRegion:String(fd4.get('venueOrRegion')||''),notes:String(fd4.get('notes')||''),source:'admin'});return;}
@@ -4519,6 +4631,12 @@ document.addEventListener('focusout',function(e){
   },0);
 });
 document.addEventListener('keydown',function(e){
+  if(e.key==='Enter'&&e.target&&(e.target.id==='submitRangeFrom'||e.target.id==='submitRangeTo')){
+    e.preventDefault();
+    var rf=document.getElementById('submitRangeFrom'),rt=document.getElementById('submitRangeTo');
+    if(rf&&rt&&isYmd(String(rf.value||'').trim())&&isYmd(String(rt.value||'').trim()))addSubmitDateRange();
+    return;
+  }
   if(e.key===' '&&!e.repeat&&e.target&&e.target.closest){var fc=e.target.closest('a.feature-card[data-nav]');if(fc&&(e.target===fc||fc.contains(e.target))){e.preventDefault();fc.click();return;}}
   if((e.key==='Enter'||e.key===' ')&&e.target&&e.target.getAttribute&&e.target.getAttribute('data-support-open')&&!e.target.closest('input,textarea,select,button,a')){e.preventDefault();openSupportModal(e.target.getAttribute('data-support-open'));return;}
   if(e.target.id==='filterArtistInput'){
