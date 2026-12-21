@@ -366,7 +366,7 @@ body.modal-open .bottom-tab{display:none!important}
 @media(max-width:1023px){
   .menu-toggle,.mobile-nav,.mobile-nav.open{display:none!important}
   .header-actions{display:flex}
-  .bottom-tab{display:grid;grid-template-columns:repeat(4,1fr);position:fixed;left:0;right:0;bottom:0;z-index:60;background:rgba(15,10,26,.96);border-top:1px solid rgba(255,255,255,.12);padding:.35rem .3rem calc(.3rem + env(safe-area-inset-bottom));backdrop-filter:blur(12px);box-shadow:0 -8px 24px rgba(0,0,0,.28)}
+  .bottom-tab{display:grid;grid-template-columns:repeat(5,1fr);position:fixed;left:0;right:0;bottom:0;z-index:60;background:rgba(15,10,26,.96);border-top:1px solid rgba(255,255,255,.12);padding:.35rem .3rem calc(.3rem + env(safe-area-inset-bottom));backdrop-filter:blur(12px);box-shadow:0 -8px 24px rgba(0,0,0,.28)}
   .bottom-tab a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.15rem;min-height:3.15rem;padding:.25rem .15rem .35rem;color:rgba(243,232,255,.7);font-size:.65rem;font-weight:600;letter-spacing:.02em;border-radius:.7rem;text-align:center;line-height:1.2}
   .bottom-tab a svg{width:1.2rem;height:1.2rem;display:block}
   .bottom-tab a.active{color:#fff;background:linear-gradient(180deg,rgba(168,85,247,.28),rgba(236,72,153,.16))}
@@ -509,6 +509,16 @@ body.modal-open .bottom-tab{display:none!important}
 .community-fields[hidden]{display:none}
 .community-two{display:grid;grid-template-columns:1fr 1fr;gap:.75rem}
 @media(max-width:480px){.community-kind-opts{grid-template-columns:1fr 1fr}.community-two{grid-template-columns:1fr}.community-entry{align-items:flex-start}.community-entry-btn{width:100%;justify-content:center}}
+
+/* ===== JC-21 idol follow ===== */
+.follow-chips{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.6rem}
+.follow-chip{display:inline-flex;align-items:center;gap:.4rem;border:1px solid rgba(244,114,182,.45);background:rgba(236,72,153,.16);color:#fce7f3;border-radius:999px;padding:.4rem .55rem .4rem .85rem;font-size:.875rem;line-height:1.3}
+.follow-chip button{border:0;background:rgba(255,255,255,.12);color:#fff;border-radius:999px;width:1.4rem;height:1.4rem;line-height:1;cursor:pointer;font-size:.9rem}
+.follow-results{list-style:none;margin:.5rem 0 0;padding:0;display:flex;flex-direction:column;gap:.35rem;max-height:18rem;overflow:auto}
+.follow-results li{display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding:.45rem .6rem;border-radius:.55rem;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08)}
+.follow-results li span{font-size:.9rem}
+.follow-tg{border:1px solid rgba(56,189,248,.35);background:rgba(14,165,233,.08)}
+.follow-steps{margin:.5rem 0 0;padding-left:1.2rem;font-size:.85rem;line-height:1.7;color:rgba(243,232,255,.9)}
 </style>
 </head>
 <body>
@@ -1462,7 +1472,7 @@ var seatVenue='awe',seatMode='end-v2',seatCode='';
 var listFilters=emptyListFilters();
 var mobileOpen=false,submitFlash=null,adminEventQuery='',pendingCalScroll=false,lastLoginRoute=null,lastRenderPath=null;
 var submitSelectedDates=[],submitLocationPhotos=[],submitItemPhotos=[],submitCalCursor=null,submitPhotoMsg={location:'',item:''};
-var ROUTES={'':1,home:1,submit:1,calendar:1,supports:1,login:1,account:1,admin:1,legal:1,terms:1,privacy:1,contribute:1,manage:1};
+var ROUTES={'':1,home:1,submit:1,calendar:1,supports:1,login:1,account:1,admin:1,legal:1,terms:1,privacy:1,contribute:1,manage:1,follow:1};
 var LEGAL_SECTIONS={terms:1,privacy:1};
 var SUPABASE_URL='https://payafmmeemwhuwgtexak.supabase.co';
 var SUPABASE_ANON_KEY='sb_publishable_ftzjSOUgDuQaanBmAtb-Aw_2LxQsVd1';
@@ -3209,7 +3219,7 @@ function supportCard(item,showStatus){
 
 function renderNav(){
   var u=currentUser(),r=route();
-  var links=[{to:'',label:'首頁'},{to:'submit',label:'應援投稿'},{to:'calendar',label:'行事曆'},{to:'supports',label:'應援列表'},{to:u?'account':'login',label:u?'帳戶':'登入／註冊'}];
+  var links=[{to:'',label:'首頁'},{to:'submit',label:'應援投稿'},{to:'calendar',label:'行事曆'},{to:'supports',label:'應援列表'},{to:'follow',label:'追蹤偶像'},{to:u?'account':'login',label:u?'帳戶':'登入／註冊'}];
   if(u&&u.role==='admin')links.push({to:'admin',label:'管理後台'});
   function isActive(to){return to===''?(r===''||r==='home'):r===to;}
   var html=links.map(function(l){return '<a href="#/'+l.to+'" class="'+(isActive(l.to)?'active':'')+'" data-nav>'+esc(l.label)+'</a>';}).join('')+(u?'<button type="button" class="btn-secondary btn-sm" data-action="logout" style="margin-left:.25rem">登出</button>':'');
@@ -3231,7 +3241,7 @@ function renderNav(){
   }
   var tab=document.getElementById('bottomTab');
   if(tab){
-    var tabs=[{to:'',label:'首頁',icon:'home'},{to:'supports',label:'應援總匯',icon:'supports'},{to:'calendar',label:'應援日曆',icon:'calendar'},{to:'submit',label:'免費投稿',icon:'submit'}];
+    var tabs=[{to:'',label:'首頁',icon:'home'},{to:'supports',label:'應援總匯',icon:'supports'},{to:'calendar',label:'應援日曆',icon:'calendar'},{to:'submit',label:'免費投稿',icon:'submit'},{to:'follow',label:'追蹤偶像',icon:'follow'}];
     tab.innerHTML=tabs.map(function(l){var on=isActive(l.to);return '<a href="#/'+l.to+'" class="'+(on?'active':'')+'" data-nav aria-label="'+esc(l.label)+'"'+(on?' aria-current="page"':'')+'>'+navIcon(l.icon)+'<span>'+esc(l.label)+'</span></a>';}).join('');
   }
   syncChromeOffsets();
@@ -3320,7 +3330,7 @@ function pageHome(){
     supports.map(function(s){return '<li><span class="dot pink"></span><div class="box"><div class="row"><span class="badge" style="background:rgba(236,72,153,.2);color:#fbcfe8">🎁 '+esc(SUPPORT_TYPE_LABELS[s.type])+'</span><span style="font-size:.875rem;font-weight:600">'+esc(s.name)+'</span></div><p class="muted" style="margin:.35rem 0 0;font-size:.75rem">'+esc(s.artist)+' · 配額 '+esc(s.quota)+'</p><p style="margin:.35rem 0 0;font-size:.75rem;color:rgba(243,232,255,.8)">📍 '+esc(s.location)+'</p>'+locationPhotosHtml(s)+'</div></li>';}).join('')+'</ol>'+upcomingHtml;
   return '<div class="space-y">'+cloudNoticeHtml()+heroActionsPanel()+'<div id="bannerCarousel"></div>'+
     homeSearchHtml()+featuredRowHtml()+
-    '<nav class="home-shortcuts" aria-label="快捷入口"><a href="#/submit" class="btn-primary" data-nav>應援投稿</a><a href="#/calendar" class="btn-secondary" data-nav>行事曆</a><a href="#/supports" class="btn-secondary" data-nav>應援列表</a>'+(!u?'<a href="#/login" class="btn-secondary" data-nav>登入／註冊</a>':'')+'</nav>'+
+    '<nav class="home-shortcuts" aria-label="快捷入口"><a href="#/submit" class="btn-primary" data-nav>應援投稿</a><a href="#/calendar" class="btn-secondary" data-nav>行事曆</a><a href="#/supports" class="btn-secondary" data-nav>應援列表</a><a href="#/follow" class="btn-secondary" data-nav>⭐ 追蹤偶像</a>'+(!u?'<a href="#/login" class="btn-secondary" data-nav>登入／註冊</a>':'')+'</nav>'+
     '<section class="card" id="homeTimeline"><div style="margin-bottom:1rem"><h2 style="margin:0;font-size:1.125rem">📅 今日活動</h2><p class="page-sub">'+esc(fmtDateLong(new Date()))+'（香港時間）</p><p class="page-sub">'+esc(sheetSyncLabel())+'</p></div>'+timeline+'</section>'+
     '<section class="card cta-grad"><h2 style="margin:0;font-size:1.25rem">🤝 點解要有香港應援聯盟？</h2><p style="margin:.75rem 0 0;max-width:48rem;font-size:.9rem;line-height:1.6;color:rgba(243,232,255,.9)">去演唱會時成日唔知邊度攞應援物、有幾多份可以攞；明星或 KOL 生日又唔知邊度有生日應援或戶外廣告。呢度集合所有應援資訊——演唱會應援、生日應援、戶外廣告——等你一入嚟就睇到今日有咩活動，仲可以收藏同投稿。</p></section>'+
     '<section class="grid-3">'+[['今日時間軸','首頁即時顯示當日應援與行事曆活動，唔使再四圍問。','#/calendar'],['篩選找應援','按類型、歌手、地區／場地、日期同關鍵字快速搵到想要嘅資訊。','#/supports'],['粉絲投稿＋審批','製作人可投稿，管理員審批後公開，保持資訊質素。','#/submit']].map(function(f){return '<a href="'+f[2]+'" class="card feature-card" data-nav><h3 style="margin:0;color:#fbcfe8;font-size:1rem">'+f[0]+'</h3><p class="muted" style="margin:.5rem 0 0;font-size:.875rem">'+f[1]+'</p></a>';}).join('')+'</section></div>';
@@ -3661,6 +3671,7 @@ function pageAccount(){
   return '<div class="space-y">'+cloudNoticeHtml()+'<div class="flex-start-between"><div><h1 class="page-title">我的帳戶</h1><p class="page-sub">'+esc(u.displayName)+' · '+esc(u.email)+(u.role==='admin'&&u.displayName!=='管理員'?' · 管理員':'')+'</p></div>'+
     '<div class="row">'+(u.role==='admin'?'<a href="#/admin" class="btn-primary" data-nav>管理後台</a>':'')+'<button type="button" class="btn-secondary" data-action="logout">登出</button></div></div>'+
     '<section><h2 style="margin:0 0 .75rem;font-size:1.125rem">我的收藏（'+favorites.length+'）</h2>'+(favorites.length===0?'<p class="card muted" style="font-size:.875rem">尚未收藏。到 <a href="#/supports" class="linkish" data-nav>應援列表</a> 撳心心即可。</p>':'<div class="grid-2">'+favorites.map(function(s){return supportCard(s,false);}).join('')+'</div>')+'</section>'+
+    '<section class="card"><h2 style="margin:0 0 .5rem;font-size:1.125rem">⭐ 我的 Follow（追蹤偶像）</h2><p class="muted" style="margin:0 0 .6rem;font-size:.875rem">收藏你嘅偶像，並連結 Telegram 睇返名單。</p><a href="#/follow" class="btn-secondary" data-nav>前往追蹤偶像</a></section>'+
     '<section><h2 style="margin:0 0 .75rem;font-size:1.125rem">我的投稿（'+mine.length+'）</h2>'+(mine.length===0?'<p class="card muted" style="font-size:.875rem">尚未投稿。前往 <a href="#/submit" class="linkish" data-nav>應援投稿</a>。</p>':'<div class="grid-2">'+mine.map(function(s){return '<div>'+supportCard(s,true)+accountSubmitterManageHtml(s)+'</div>';}).join('')+'</div>')+'</section>'+
     '<p style="margin:1.25rem 0 0;text-align:right"><button type="button" class="linkish" style="color:#fda4af;font-size:.8rem;background:none;border:0;cursor:pointer;padding:0" data-action="reset">重設本機行事曆快取</button></p></div>';
 }
@@ -4175,6 +4186,7 @@ function render(opts){
     else if(path==='calendar')html=pageCalendar();
     else if(path==='contribute')html=pageContribute();
     else if(path==='manage')html=pageManage();
+    else if(path==='follow')html=pageFollow();
     else if(path==='login')html=pageLogin();
     else if(path==='account')html=pageAccount();
     else if(path==='admin')html=pageAdmin();
@@ -5049,6 +5061,197 @@ document.addEventListener('submit',function(e){
   if(e.target&&e.target.id==='communityForm'){e.preventDefault();handleCommunitySubmit(e.target);}
 });
 /* ===== end community-add ===== */
+
+/* ===== JC-21 idol follow ===== */
+var IDOL_FOLLOW_KEY='hk-support-alliance-idol-follows', IDOL_LINK_KEY='hk-support-alliance-idol-follow-link';
+var idolFollowQuery='', idolFollowBusy=false;
+(function(){var _navIcon=navIcon;navIcon=function(name){if(name==='follow')return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.2 4.1 1 5.8L12 16.9l-5.3 2.7 1-5.8L3.5 9.7l5.9-.9z"/></svg>';return _navIcon(name);};})();
+function idolFollows(){try{var a=JSON.parse(localStorage.getItem(IDOL_FOLLOW_KEY)||'[]');return Array.isArray(a)?a.filter(function(x){return typeof x==='string'&&x.trim();}):[];}catch(e){return [];}}
+function saveIdolFollows(a){try{localStorage.setItem(IDOL_FOLLOW_KEY,JSON.stringify(a));}catch(e){}}
+function idolLink(){try{var o=JSON.parse(localStorage.getItem(IDOL_LINK_KEY)||'null');return o&&typeof o==='object'?o:{};}catch(e){return {};}}
+function saveIdolLink(o){try{localStorage.setItem(IDOL_LINK_KEY,JSON.stringify(o));}catch(e){}}
+function idolNorm(s){return String(s||'').trim().toLowerCase();}
+function idolIsFollowed(name){var n=idolNorm(name);return idolFollows().some(function(x){return idolNorm(x)===n;});}
+function idolAllNames(){
+  var names=(data.artists||[]).slice();
+  (data.supports||[]).forEach(function(s){if(s&&s.artist&&s.status==='approved')names.push(s.artist);});
+  var seen={},out=[];
+  names.forEach(function(n){n=String(n||'').trim();if(!n)return;var k=idolNorm(n);if(seen[k])return;seen[k]=1;out.push(n);});
+  out.sort(function(a,b){return a.localeCompare(b,'zh-HK');});
+  return out;
+}
+function idolNewToken(){var b=new Uint8Array(24);crypto.getRandomValues(b);return Array.prototype.map.call(b,function(x){return ('0'+x.toString(16)).slice(-2);}).join('');}
+function idolCloudReady(){return !!(sb&&cloud&&cloud.ready);}
+function idolApplyServer(res){
+  if(!res||res.error||!res.data)return null;
+  var d=res.data;
+  if(d.ok===false)return d;
+  if(Array.isArray(d.artists)){
+    saveIdolFollows(d.artists.map(function(x){return String(x||'').trim();}).filter(Boolean));
+  }
+  var link=idolLink();
+  if(d.linked){link.linked=true;saveIdolLink(link);}
+  else if(link.linked){link.linked=false;saveIdolLink(link);}
+  return d;
+}
+function idolSync(artists){
+  var link=idolLink();
+  if(!link.token||!idolCloudReady())return Promise.resolve(null);
+  return sb.rpc('idol_follow_sync',{p_token:link.token,p_artists:artists||idolFollows()}).then(function(res){
+    if(res&&res.error)throw res.error;
+    return idolApplyServer(res);
+  });
+}
+function idolStatus(){
+  var link=idolLink();
+  if(!link.token||!idolCloudReady())return Promise.resolve(null);
+  return sb.rpc('idol_follow_status',{p_token:link.token}).then(function(res){
+    if(res&&res.error)throw res.error;
+    return idolApplyServer(res);
+  });
+}
+function idolUnlinkServer(){
+  var link=idolLink();
+  if(!link.token||!idolCloudReady())return Promise.resolve(null);
+  return sb.rpc('idol_follow_unlink',{p_token:link.token}).then(function(res){
+    if(res&&res.error)throw res.error;
+    return res&&res.data;
+  });
+}
+function idolFollowMineHtml(){
+  var list=idolFollows();
+  return '<h2 style="margin:0;font-size:1.125rem">⭐ 我的 Follow（'+list.length+'）</h2>'+
+    (list.length?'<div class="follow-chips">'+list.map(function(n){return '<span class="follow-chip">'+esc(n)+'<button type="button" data-idol-remove="'+esc(n)+'" aria-label="取消追蹤 '+esc(n)+'">×</button></span>';}).join('')+'</div>'
+      :'<p class="muted" style="margin:.5rem 0 0;font-size:.875rem">未有追蹤任何偶像。喺下面搜尋或者揀一位偶像，撳「＋ 追蹤」。</p>');
+}
+function idolFollowResultsHtml(){
+  var q=idolNorm(idolFollowQuery),all=idolAllNames();
+  var hits=q?all.filter(function(n){return idolNorm(n).indexOf(q)>=0;}):all;
+  var shown=hits.slice(0,q?30:24),html='';
+  if(!q)html+='<p class="muted" style="margin:.6rem 0 0;font-size:.78rem">偶像名單（可搜尋，顯示頭 '+shown.length+' 位，共 '+all.length+' 位）</p>';
+  html+='<ul class="follow-results" id="idolFollowResults">';
+  html+=shown.map(function(n){var f=idolIsFollowed(n);return '<li><span>'+esc(n)+'</span>'+(f?'<button type="button" class="btn-secondary btn-sm" data-idol-remove="'+esc(n)+'">✓ 已追蹤</button>':'<button type="button" class="btn-primary btn-sm" data-idol-add="'+esc(n)+'">＋ 追蹤</button>')+'</li>';}).join('');
+  if(q&&!hits.some(function(n){return idolNorm(n)===q;})){
+    var typed=String(idolFollowQuery).trim().slice(0,60);
+    html+='<li><span>'+esc(typed)+' <span class="muted" style="font-size:.75rem">（名單未有）</span></span>'+(idolIsFollowed(typed)?'<button type="button" class="btn-secondary btn-sm" data-idol-remove="'+esc(typed)+'">✓ 已追蹤</button>':'<button type="button" class="btn-primary btn-sm" data-idol-add="'+esc(typed)+'">＋ 追蹤</button>')+'</li>';
+  }
+  if(!shown.length&&!q)html+='<li><span class="muted">暫時未有偶像名單</span></li>';
+  html+='</ul>';
+  return html;
+}
+function idolFollowTgHtml(){
+  var link=idolLink(),list=idolFollows();
+  var h='<h2 style="margin:0;font-size:1.125rem">📲 喺 Telegram 睇返「我的 Follow」</h2>';
+  if(link.linked){
+    h+='<p style="margin:.6rem 0 0;font-size:.9rem">✅ 已連結 Telegram。你喺呢度追蹤或者取消嘅偶像，會同步到 Telegram 嘅「我的追蹤」。</p>'+
+       '<p class="muted" style="margin:.4rem 0 0;font-size:.8rem">喺 Telegram 機械人撳「我的追蹤」，或者傳送「我的追蹤」，就可以睇返派發中同派完應援。</p>'+
+       '<p style="margin:.6rem 0 0"><button type="button" class="btn-secondary btn-sm" data-idol-unlink>解除連結</button></p>';
+    return h;
+  }
+  h+='<p class="muted" style="margin:.5rem 0 0;font-size:.875rem;line-height:1.6">網站未連結 Telegram 之前，你嘅 Follow 只會記喺呢部裝置嘅瀏覽器。連結之後，兩邊會用同一份名單；之後喺網站加減偶像，Telegram 都會跟住更新。連結之後亦會收到你追蹤嘅偶像有新應援核准、改地點或標示派完嘅通知。</p>';
+  if(!idolCloudReady()){
+    h+='<p class="muted" style="margin:.6rem 0 0;font-size:.8rem">雲端尚未就緒，請稍後再試連結。</p>';
+    return h;
+  }
+  if(!link.token){
+    h+='<p style="margin:.75rem 0 0"><button type="button" class="btn-primary" data-idol-link'+(list.length?'':' disabled')+'>連結 Telegram</button></p>'+(list.length?'':'<p class="muted" style="margin:.4rem 0 0;font-size:.78rem">先追蹤最少一位偶像，就可以連結。</p>');
+  }else{
+    var url='https://t.me/EyesOnMediaBot?start=f_'+encodeURIComponent(link.token);
+    h+='<ol class="follow-steps"><li>撳下面掣，開啟機械人「香港應援聯盟 by EyesOnMedia」</li><li>喺 Telegram 撳 Start（開始）</li><li>機械人會覆你已加入嘅偶像，之後撳「我的追蹤」就睇到</li></ol>'+
+       '<p style="margin:.75rem 0 0"><a class="btn-primary" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">喺 Telegram 連結我的 Follow</a> <button type="button" class="btn-secondary" data-idol-copy="'+esc(url)+'">複製連結</button></p>'+
+       '<p class="muted" style="margin:.45rem 0 0;font-size:.75rem">唔使填 Telegram 用戶名。呢條連結只屬於呢部裝置，唔好分享俾其他人。</p>'+
+       '<p style="margin:.6rem 0 0"><button type="button" class="btn-secondary btn-sm" data-idol-newlink>重新產生連結</button></p>';
+  }
+  return h;
+}
+function pageFollow(){
+  return '<div class="space-y" id="followPage">'+cloudNoticeHtml()+
+    '<div><h1 class="page-title">追蹤偶像</h1><p class="page-sub">收藏你鍾意嘅偶像，之後可以喺 Telegram 睇返「我的 Follow」。</p></div>'+
+    '<section class="card" id="idolFollowMine">'+idolFollowMineHtml()+'</section>'+
+    '<section class="card"><h2 style="margin:0;font-size:1.125rem">加入偶像</h2>'+
+    '<input class="field" id="idolFollowSearch" type="search" placeholder="搜尋偶像、團體名稱" autocomplete="off" value="'+esc(idolFollowQuery)+'" style="margin-top:.6rem" />'+
+    '<div id="idolFollowResultsWrap">'+idolFollowResultsHtml()+'</div></section>'+
+    '<section class="card follow-tg" id="idolFollowTg">'+idolFollowTgHtml()+'</section>'+
+    '<p style="margin:0"><a href="#/" class="btn-secondary" data-nav>返回主頁</a></p></div>';
+}
+function idolFollowRefresh(keepFocus){
+  var mine=document.getElementById('idolFollowMine');if(mine)mine.innerHTML=idolFollowMineHtml();
+  var res=document.getElementById('idolFollowResultsWrap');if(res)res.innerHTML=idolFollowResultsHtml();
+  var tg=document.getElementById('idolFollowTg');if(tg)tg.innerHTML=idolFollowTgHtml();
+  if(keepFocus){var i=document.getElementById('idolFollowSearch');if(i)i.focus();}
+}
+function idolFollowAdd(name){
+  name=String(name||'').trim().slice(0,60);if(!name||idolFollowBusy)return;
+  var list=idolFollows();if(!idolIsFollowed(name)){list.push(name);saveIdolFollows(list);}
+  idolFollowRefresh(false);
+  idolFollowBusy=true;
+  idolSync(list).then(function(){showAppToast('已追蹤「'+name+'」');}).catch(function(err){
+    showAppToast('已記喺呢部裝置，但未能同步：'+cloudErrorMessage(err));
+  }).then(function(){idolFollowBusy=false;idolFollowRefresh(false);});
+}
+function idolFollowRemove(name){
+  if(idolFollowBusy)return;
+  var n=idolNorm(name);
+  var list=idolFollows().filter(function(x){return idolNorm(x)!==n;});
+  saveIdolFollows(list);
+  idolFollowRefresh(false);
+  idolFollowBusy=true;
+  idolSync(list).then(function(){showAppToast('已取消追蹤「'+name+'」');}).catch(function(err){
+    showAppToast('已喺呢部裝置取消，但未能同步：'+cloudErrorMessage(err));
+  }).then(function(){idolFollowBusy=false;idolFollowRefresh(false);});
+}
+function idolPrepareLink(forceNew){
+  if(idolFollowBusy)return;
+  if(!idolFollows().length){showAppToast('請先追蹤最少一位偶像');return;}
+  if(!idolCloudReady()){showAppToast('雲端尚未就緒，請稍後再試');return;}
+  var link=idolLink();
+  if(forceNew||!link.token)link={token:idolNewToken(),linked:false};
+  else link.linked=false;
+  saveIdolLink(link);
+  idolFollowBusy=true;
+  idolSync(idolFollows()).then(function(){
+    showAppToast('已準備連結，請撳掣開啟 Telegram');
+  }).catch(function(err){
+    showAppToast('未能準備連結：'+cloudErrorMessage(err));
+  }).then(function(){idolFollowBusy=false;idolFollowRefresh(false);});
+}
+function idolDoUnlink(){
+  if(idolFollowBusy)return;
+  idolFollowBusy=true;
+  idolUnlinkServer().catch(function(){return null;}).then(function(){
+    saveIdolLink({});
+    showAppToast('已解除網站同 Telegram 嘅連結');
+  }).then(function(){idolFollowBusy=false;idolFollowRefresh(false);});
+}
+function idolPullIfNeeded(){
+  if(!document.getElementById('followPage'))return;
+  var link=idolLink();
+  if(!link.token||!idolCloudReady())return;
+  idolStatus().then(function(){idolFollowRefresh(false);}).catch(function(){});
+}
+document.addEventListener('click',function(e){
+  if(!e.target||!e.target.closest||!document.getElementById('followPage'))return;
+  var t;
+  if((t=e.target.closest('[data-idol-add]'))){e.preventDefault();idolFollowAdd(t.getAttribute('data-idol-add'));return;}
+  if((t=e.target.closest('[data-idol-remove]'))){e.preventDefault();idolFollowRemove(t.getAttribute('data-idol-remove'));return;}
+  if((t=e.target.closest('[data-idol-link]'))){e.preventDefault();idolPrepareLink(false);return;}
+  if((t=e.target.closest('[data-idol-newlink]'))){e.preventDefault();idolPrepareLink(true);return;}
+  if((t=e.target.closest('[data-idol-unlink]'))){e.preventDefault();idolDoUnlink();return;}
+  if((t=e.target.closest('[data-idol-copy]'))){e.preventDefault();var u=t.getAttribute('data-idol-copy');if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(u).then(function(){showAppToast('已複製連結');},function(){showAppToast('未能複製，請長按連結複製');});else showAppToast('請長按連結複製');return;}
+});
+document.addEventListener('input',function(e){
+  if(e.target&&e.target.id==='idolFollowSearch'){idolFollowQuery=e.target.value;var res=document.getElementById('idolFollowResultsWrap');if(res)res.innerHTML=idolFollowResultsHtml();}
+});
+document.addEventListener('visibilitychange',function(){if(!document.hidden)idolPullIfNeeded();});
+window.addEventListener('pageshow',function(){idolPullIfNeeded();});
+(function(){
+  var _render=typeof render==='function'?render:null;
+  if(!_render)return;
+  // after route render to follow, pull status
+  var obs=new MutationObserver(function(){if(document.getElementById('followPage'))idolPullIfNeeded();});
+  if(document.body)obs.observe(document.body,{childList:true,subtree:true});
+})();
+/* ===== end JC-21 ===== */
 })();
 
 </script>
