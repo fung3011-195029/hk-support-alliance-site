@@ -5158,7 +5158,7 @@ function idolFollowTgHtml(){
   }else{
     var url='https://t.me/EyesOnMediaBot?start=f_'+encodeURIComponent(link.token);
     h+='<ol class="follow-steps"><li>撳下面掣，開啟機械人「香港應援聯盟 by EyesOnMedia」</li><li>喺 Telegram 撳 Start（開始）</li><li>機械人會覆你已加入嘅偶像，之後撳「我的追蹤」就睇到</li></ol>'+
-       '<p style="margin:.75rem 0 0"><a class="btn-primary" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">喺 Telegram 連結我的 Follow</a> <button type="button" class="btn-secondary" data-idol-copy="'+esc(url)+'">複製連結</button></p>'+
+       '<p style="margin:.75rem 0 0"><a class="btn-primary" data-idol-open-tg href="'+esc(url)+'">喺 Telegram 連結我的 Follow</a> <button type="button" class="btn-secondary" data-idol-copy="'+esc(url)+'">複製連結</button></p>'+
        '<p class="muted" style="margin:.45rem 0 0;font-size:.75rem">唔使填 Telegram 用戶名。呢條連結只屬於呢部裝置，唔好分享俾其他人。</p>'+
        '<p style="margin:.6rem 0 0"><button type="button" class="btn-secondary btn-sm" data-idol-newlink>重新產生連結</button></p>';
   }
@@ -5174,10 +5174,14 @@ function pageFollow(){
     '<section class="card follow-tg" id="idolFollowTg">'+idolFollowTgHtml()+'</section>'+
     '<p style="margin:0"><a href="#/" class="btn-secondary" data-nav>返回主頁</a></p></div>';
 }
+function idolSetHtml(el,html){
+  if(!el||el.innerHTML===html)return;
+  el.innerHTML=html;
+}
 function idolFollowRefresh(keepFocus){
-  var mine=document.getElementById('idolFollowMine');if(mine)mine.innerHTML=idolFollowMineHtml();
-  var res=document.getElementById('idolFollowResultsWrap');if(res)res.innerHTML=idolFollowResultsHtml();
-  var tg=document.getElementById('idolFollowTg');if(tg)tg.innerHTML=idolFollowTgHtml();
+  idolSetHtml(document.getElementById('idolFollowMine'),idolFollowMineHtml());
+  idolSetHtml(document.getElementById('idolFollowResultsWrap'),idolFollowResultsHtml());
+  idolSetHtml(document.getElementById('idolFollowTg'),idolFollowTgHtml());
   if(keepFocus){var i=document.getElementById('idolFollowSearch');if(i)i.focus();}
 }
 function idolFollowAdd(name){
@@ -5210,6 +5214,11 @@ function idolPrepareLink(forceNew){
   saveIdolLink(link);
   idolFollowBusy=true;
   idolSync(idolFollows()).then(function(){
+    var ready=idolLink();
+    if(!forceNew && ready.token){
+      window.location.href='https://t.me/EyesOnMediaBot?start=f_'+encodeURIComponent(ready.token);
+      return;
+    }
     showAppToast('已準備連結，請撳掣開啟 Telegram');
   }).catch(function(err){
     showAppToast('未能準備連結：'+cloudErrorMessage(err));
@@ -5245,11 +5254,20 @@ document.addEventListener('input',function(e){
 document.addEventListener('visibilitychange',function(){if(!document.hidden)idolPullIfNeeded();});
 window.addEventListener('pageshow',function(){idolPullIfNeeded();});
 (function(){
-  var _render=typeof render==='function'?render:null;
-  if(!_render)return;
-  // after route render to follow, pull status
-  var obs=new MutationObserver(function(){if(document.getElementById('followPage'))idolPullIfNeeded();});
-  if(document.body)obs.observe(document.body,{childList:true,subtree:true});
+  if(typeof render!=='function')return;
+  var _render=render;
+  render=function(opts){
+    var result=_render.apply(this,arguments);
+    if(document.getElementById('followPage')){
+      idolPullIfNeeded();
+      setTimeout(idolPullIfNeeded,1200);
+    }
+    return result;
+  };
+  if(document.getElementById('followPage')){
+    idolPullIfNeeded();
+    setTimeout(idolPullIfNeeded,1200);
+  }
 })();
 /* ===== end JC-21 ===== */
 })();
