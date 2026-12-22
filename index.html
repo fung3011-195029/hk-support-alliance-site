@@ -1472,7 +1472,7 @@ var seatVenue='awe',seatMode='end-v2',seatCode='';
 var listFilters=emptyListFilters();
 var mobileOpen=false,submitFlash=null,adminEventQuery='',pendingCalScroll=false,lastLoginRoute=null,lastRenderPath=null;
 var submitSelectedDates=[],submitLocationPhotos=[],submitItemPhotos=[],submitCalCursor=null,submitPhotoMsg={location:'',item:''};
-var ROUTES={'':1,home:1,submit:1,calendar:1,supports:1,login:1,account:1,admin:1,legal:1,terms:1,privacy:1,contribute:1,manage:1,follow:1};
+var ROUTES={'':1,home:1,submit:1,calendar:1,supports:1,login:1,forgot:1,'reset-password':1,account:1,admin:1,legal:1,terms:1,privacy:1,contribute:1,manage:1,follow:1};
 var LEGAL_SECTIONS={terms:1,privacy:1};
 var SUPABASE_URL='https://payafmmeemwhuwgtexak.supabase.co';
 var SUPABASE_ANON_KEY='sb_publishable_ftzjSOUgDuQaanBmAtb-Aw_2LxQsVd1';
@@ -2064,6 +2064,27 @@ function register(displayName,telegramUsername,password){
     });
   }).catch(function(err){return {ok:false,message:cloudErrorMessage(err)};});
 }
+function requestPasswordReset(identifier){
+  var id=String(identifier||'').trim();
+  if(!id)return Promise.resolve({ok:false,message:'請填寫顯示名稱或 Telegram 用戶名'});
+  return callAuthFunction('request-password-reset',{identifier:id}).then(function(out){
+    var data=out&&out.data;
+    if(out&&out.httpOk&&data&&data.ok)return {ok:true,message:data.message||'如果帳戶已連結 Telegram，重設連結已經寄去嗰度。'};
+    return {ok:false,message:(data&&data.message)||'無法寄出重設連結，請稍後再試，或直接喺 Telegram 傳送「重設密碼」。'};
+  });
+}
+function completePasswordReset(token,password){
+  var t=String(token||'').trim().toLowerCase();
+  var p=String(password||'');
+  if(!/^[0-9a-f]{48}$/.test(t))return Promise.resolve({ok:false,message:'重設連結無效或已過期'});
+  if(p.length<6)return Promise.resolve({ok:false,message:'新密碼至少需要 6 個字元'});
+  return callAuthFunction('complete-password-reset',{token:t,password:p}).then(function(out){
+    var data=out&&out.data;
+    if(out&&out.httpOk&&data&&data.ok)return {ok:true,message:data.message||'密碼已更新。而家可以用新密碼登入。'};
+    return {ok:false,message:(data&&data.message)||'未能更新密碼，請稍後再試。'};
+  });
+}
+
 function createAccountTelegramLinkToken(){
   return ensureCloud().then(function(){
     return sb.rpc('create_account_telegram_link');
@@ -3731,9 +3752,61 @@ function pageLogin(){
         '<div><label class="label" for="loginTelegram">Telegram 用戶名</label><input class="field" id="loginTelegram" name="telegramUsername" autocomplete="off" placeholder="例如 myname（可留空）" /><p class="muted" style="font-size:.75rem;margin:.35rem 0 0">*可連結Telegram更近貼更新</p></div>'
       : '<div><label class="label" for="loginIdentifier">顯示名稱／Telegram／電郵</label><input class="field" id="loginIdentifier" name="identifier" required autocomplete="username" /></div>')+
     '<div><label class="label" for="loginPassword">密碼</label><input type="password" class="field" id="loginPassword" name="password" required minlength="6" autocomplete="'+(loginMode==='login'?'current-password':'new-password')+'" /></div>'+(loginMode==='register'?'<p class="muted" style="font-size:.75rem;margin:0">顯示名稱同 Telegram 用戶名可以兩樣都填，或者只填一樣。密碼至少 6 個字元。</p>':'')+
-    '<div id="loginMsg"></div><button type="submit" class="btn-primary" style="width:100%">'+(loginMode==='login'?'登入':'註冊')+'</button>'+(loginMode==='register'?'<p class="legal-hint">註冊即表示你已閱讀並同意 <a href="#/legal?s=terms" class="linkish" data-nav>使用條款</a> 及 <a href="#/legal?s=privacy" class="linkish" data-nav>私隱政策</a>。</p>':'')+'</form>'+
+    '<div id="loginMsg"></div><button type="submit" class="btn-primary" style="width:100%">'+(loginMode==='login'?'登入':'註冊')+'</button>'+(loginMode==='login'?'<p style="margin:0;text-align:center"><a href="#/forgot" class="linkish" data-nav>忘記密碼</a></p>':'')+(loginMode==='register'?'<p class="legal-hint">註冊即表示你已閱讀並同意 <a href="#/legal?s=terms" class="linkish" data-nav>使用條款</a> 及 <a href="#/legal?s=privacy" class="linkish" data-nav>私隱政策</a>。</p>':'')+'</form>'+
     '<div class="card" style="font-size:.875rem"><p style="margin:0;font-weight:500;color:#f3e8ff">關於帳戶</p><p class="muted" style="margin:.5rem 0 0;line-height:1.7">新帳戶唔使填電郵，註冊成功後可以連結 Telegram 機械人「香港應援聯盟 by EyesOnMedia」。已有電郵帳戶仍然可以用電郵登入。</p></div></div>';
 }
+function pageForgotPassword(){
+  var u=currentUser();
+  if(u){navigate('account');return '<p class="muted">你已登入…</p>';}
+  return '<div id="forgotPage" style="max-width:28rem;margin:0 auto" class="space-y">'+cloudNoticeHtml()+
+    '<div><h1 class="page-title">忘記密碼</h1><p class="page-sub">重設連結只會寄去<strong>已經連結</strong>嘅 Telegram。打出嚟嘅用戶名唔算證明身份。</p></div>'+
+    '<div class="card space-y" style="font-size:.9rem">'+
+      '<p style="margin:0;font-weight:600;color:#f3e8ff">最穩陣做法</p>'+
+      '<ol class="follow-steps" style="margin:.5rem 0 0">'+
+        '<li>用你已連結嘅 Telegram 打開機械人「香港應援聯盟 by EyesOnMedia」</li>'+
+        '<li>傳送「重設密碼」</li>'+
+        '<li>機械人會寄一條只用一次、30 分鐘有效嘅連結俾你</li>'+
+      '</ol>'+
+      '<p style="margin:.75rem 0 0"><a class="btn-primary" href="https://t.me/EyesOnMediaBot" target="_blank" rel="noopener noreferrer">打開 Telegram 機械人</a></p>'+
+    '</div>'+
+    '<form class="card space-y" id="forgotForm">'+
+      '<p style="margin:0;font-weight:600;color:#f3e8ff">或者用網站代你寄</p>'+
+      '<p class="muted" style="margin:0;font-size:.8rem">填顯示名稱或 Telegram 用戶名。如果帳戶已連結，重設連結會寄去嗰個 Telegram，<strong>唔會</strong>喺呢頁顯示。</p>'+
+      '<div><label class="label" for="forgotIdentifier">顯示名稱／Telegram 用戶名</label><input class="field" id="forgotIdentifier" name="identifier" required autocomplete="username" /></div>'+
+      '<div id="forgotMsg"></div>'+
+      '<button type="submit" class="btn-secondary" style="width:100%">寄重設連結去我嘅 Telegram</button>'+
+    '</form>'+
+    '<div class="card" style="font-size:.85rem">'+
+      '<p style="margin:0;font-weight:500;color:#f3e8ff">咩情況做唔到？</p>'+
+      '<ul class="muted" style="margin:.5rem 0 0;padding-left:1.1rem;line-height:1.7">'+
+        '<li>註冊時只填咗顯示名稱，而且之後<strong>從未</strong>連結 Telegram → 唔可以用 Telegram 重設。</li>'+
+        '<li>只填顯示名稱，但之後已經連結過 Telegram → 可以（靠對話，唔靠顯示名稱）。</li>'+
+        '<li>有多過一個帳戶用同一個顯示名稱 → 請直接喺已連結嘅 Telegram 傳送「重設密碼」。</li>'+
+      '</ul>'+
+      '<p style="margin:.75rem 0 0"><a href="#/login" class="linkish" data-nav>返回登入</a></p>'+
+    '</div></div>';
+}
+function pageResetPassword(){
+  var token=String(routeQuery().t||routeQuery().token||'').trim().toLowerCase();
+  var valid=/^[0-9a-f]{48}$/.test(token);
+  if(!valid){
+    return '<div style="max-width:28rem;margin:0 auto" class="space-y">'+cloudNoticeHtml()+
+      '<div class="card"><h1 class="page-title">重設連結無效</h1><p class="muted" style="margin-top:.75rem;line-height:1.7">呢條連結唔正確、已用過或已過期。請用已連結嘅 Telegram 再傳送「重設密碼」。</p>'+
+      '<p style="margin:1rem 0 0"><a href="#/forgot" class="btn-secondary" data-nav>返回忘記密碼說明</a> <a href="#/login" class="btn-primary" data-nav>返回登入</a></p></div></div>';
+  }
+  return '<div id="resetPage" style="max-width:28rem;margin:0 auto" class="space-y">'+cloudNoticeHtml()+
+    '<div><h1 class="page-title">設定新密碼</h1><p class="page-sub">呢條連結由你已連結嘅 Telegram 寄出，只用一次，大約 30 分鐘有效。</p></div>'+
+    '<form class="card space-y" id="resetPasswordForm">'+
+      '<input type="hidden" name="token" value="'+esc(token)+'" />'+
+      '<div><label class="label" for="resetPassword">新密碼</label><input type="password" class="field" id="resetPassword" name="password" required minlength="6" autocomplete="new-password" /></div>'+
+      '<div><label class="label" for="resetPassword2">確認新密碼</label><input type="password" class="field" id="resetPassword2" name="password2" required minlength="6" autocomplete="new-password" /></div>'+
+      '<p class="muted" style="margin:0;font-size:.75rem">密碼至少 6 個字元。完成後請用新密碼登入。</p>'+
+      '<div id="resetMsg"></div>'+
+      '<button type="submit" class="btn-primary" style="width:100%">更新密碼</button>'+
+    '</form>'+
+    '<p style="margin:0"><a href="#/login" class="linkish" data-nav>返回登入</a></p></div>';
+}
+
 function accountTelegramCardHtml(u,flash){
   var linked=!!(u&&u.telegramLinked);
   var tg=u&&u.telegramUsername?String(u.telegramUsername):'';
@@ -4283,6 +4356,8 @@ function render(opts){
     else if(path==='manage')html=pageManage();
     else if(path==='follow')html=pageFollow();
     else if(path==='login')html=pageLogin();
+    else if(path==='forgot')html=pageForgotPassword();
+    else if(path==='reset-password')html=pageResetPassword();
     else if(path==='account')html=pageAccount();
     else if(path==='admin')html=pageAdmin();
     else if(isLegalPath(path))html=pageLegal();
@@ -4711,6 +4786,8 @@ document.addEventListener('submit',function(e){
   var formId=e.target&&e.target.getAttribute?e.target.getAttribute('id'):'';
   if(formId==='homeSearchForm'){e.preventDefault();var hq=e.target.q?e.target.q.value:(document.getElementById('homeSearchInput')&&document.getElementById('homeSearchInput').value)||'';applySupportSearch(hq,'');return;}
   if(formId==='seatViewForm'){e.preventDefault();seatCode=String(e.target.seat.value||'').trim();var url=buildFlytixUrl(seatVenue,seatMode,seatCode);window.open(url,'_blank','noopener,noreferrer');render();return;}
+  if(formId==='forgotForm'){e.preventDefault();var fdf=new FormData(e.target);var msgf=document.getElementById('forgotMsg');var btnf=e.target.querySelector('[type="submit"]');if(btnf)btnf.disabled=true;if(msgf)msgf.innerHTML='<p class="muted" style="margin:0">正在處理…</p>';Promise.resolve(requestPasswordReset(fdf.get('identifier'))).then(function(result){if(btnf)btnf.disabled=false;if(result&&result.ok){if(msgf)msgf.innerHTML='<p class="alert-ok" style="margin:0">'+esc(result.message||'已處理')+'</p>';}else if(msgf)msgf.innerHTML='<p class="alert-err" style="margin:0">'+esc((result&&result.message)||'無法寄出重設連結')+'</p>';}).catch(function(err){if(btnf)btnf.disabled=false;if(msgf)msgf.innerHTML='<p class="alert-err" style="margin:0">'+esc(cloudErrorMessage(err))+'</p>';});return;}
+  if(formId==='resetPasswordForm'){e.preventDefault();var fdr=new FormData(e.target);var msgr=document.getElementById('resetMsg');var btnr=e.target.querySelector('[type="submit"]');var p1=String(fdr.get('password')||'');var p2=String(fdr.get('password2')||'');if(p1!==p2){if(msgr)msgr.innerHTML='<p class="alert-err" style="margin:0">兩次輸入嘅新密碼唔一致。</p>';return;}if(btnr)btnr.disabled=true;if(msgr)msgr.innerHTML='<p class="muted" style="margin:0">正在更新…</p>';Promise.resolve(completePasswordReset(fdr.get('token'),p1)).then(function(result){if(btnr)btnr.disabled=false;if(result&&result.ok){if(msgr)msgr.innerHTML='<p class="alert-ok" style="margin:0">'+esc(result.message||'密碼已更新')+'</p>';setTimeout(function(){navigate('login');},900);}else if(msgr)msgr.innerHTML='<p class="alert-err" style="margin:0">'+esc((result&&result.message)||'未能更新密碼')+'</p>';}).catch(function(err){if(btnr)btnr.disabled=false;if(msgr)msgr.innerHTML='<p class="alert-err" style="margin:0">'+esc(cloudErrorMessage(err))+'</p>';});return;}
   if(formId==='loginForm'){e.preventDefault();var fd=new FormData(e.target);var msg=document.getElementById('loginMsg');var btn=e.target.querySelector('[type="submit"]');if(btn)btn.disabled=true;if(msg)msg.innerHTML='<p class="muted" style="margin:0">正在處理…</p>';var job=loginMode==='login'?login(fd.get('identifier'),fd.get('password')):register(fd.get('displayName'),fd.get('telegramUsername'),fd.get('password'));Promise.resolve(job).then(function(result){if(btn)btn.disabled=false;if(result&&result.ok){if(result.registered){registerFlash={message:'註冊成功',needTelegram:true};}var next=safeReturnPath(routeQuery().next);var uAfter=currentUser();if(next==='admin'&&(!uAfter||uAfter.role!=='admin'))next='account';navigate(next||'account');}else if(msg)msg.innerHTML='<p class="alert-err" style="margin:0">'+esc((result&&result.message)||'登入失敗，請稍後再試。')+'</p>';}).catch(function(err){if(btn)btn.disabled=false;if(msg)msg.innerHTML='<p class="alert-err" style="margin:0">'+esc(cloudErrorMessage(err))+'</p>';});return;}
   if(formId==='submitForm'){e.preventDefault();var problem=submitFieldProblem();if(problem){showSubmitProblem(problem);return;}var fd2=new FormData(e.target);var eventModeNew=!document.getElementById('eventNew').classList.contains('hidden');var artistModeNew=!document.getElementById('artistNew').classList.contains('hidden');var finalEvent=eventModeNew?String(fd2.get('newEventName')||'').trim():String(fd2.get('eventName')||'');var finalArtist=artistModeNew?String(fd2.get('newArtist')||'').trim():String(fd2.get('artist')||'');var msg2=document.getElementById('submitMsg');if(!finalEvent||!finalArtist){msg2.innerHTML='<div class="alert-err">請選擇或填寫活動名稱與歌手／團體</div>';scrollToElement(msg2,{instant:true});return;}var postUrl=String(fd2.get('postUrl')||'').trim();if(!/^https?:\/\//i.test(postUrl)){showSubmitProblem({el:document.getElementById('submitPostUrl'),msg:'應援貼文連結請以 http:// 或 https:// 開頭'});return;}var organizerIg=String(fd2.get('organizerIg')||'').trim().replace(/^@+/,'').trim();if(!organizerIg){showSubmitProblem({el:document.getElementById('submitIg'),msg:'請填寫發起者／歌迷會 IG 帳號'});return;}organizerIg='@'+organizerIg;var contactIg=String(fd2.get('contactIg')||'').trim().replace(/^@+/,'').trim();if(!contactIg){showSubmitProblem({el:document.getElementById('submitContactIg'),msg:'請填寫主辦方聯絡 IG 帳號（僅供審批核實，不會公開）'});return;}contactIg='@'+contactIg;var dates=normalizeDateList(submitSelectedDates);if(!dates.length)dates=normalizeDateList(String(fd2.get('dates')||'').split(/[,，\s]+/));if(!dates.length){showSubmitProblem({el:document.getElementById('submitRangeFrom'),scroll:document.getElementById('submitCalWrap'),msg:'請至少選擇一個活動日期'});return;}var location=String(fd2.get('location')||'').trim();if(!location){showSubmitProblem({el:document.getElementById('submitLocation'),msg:'請填寫派發位置'});return;}var region=String(fd2.get('region')||'').trim();if(!region){showSubmitProblem({el:document.getElementById('regionSelect'),msg:'請選擇表演場地或地區'});return;}if(region==='其他'){var regionOther=String(fd2.get('regionOther')||'').trim();if(!regionOther){showSubmitProblem({el:document.getElementById('regionOther'),msg:'請註明具體場地'});return;}region=regionOther;}var name=String(fd2.get('name')||'').trim();var payload={name:name,description:String(fd2.get('description')||'').trim()||name,quota:String(fd2.get('quota')||'').trim(),eventName:finalEvent,artist:finalArtist,type:String(fd2.get('type')),region:region,location:location,date:dates[0],dates:dates,organizerIg:organizerIg,contactIg:contactIg,postUrl:postUrl,details:String(fd2.get('details')||'').trim(),dispenseStatus:'distributing'};if(submitLocationPhotos.length)payload.locationPhotos=submitLocationPhotos.slice(0,SUBMIT_PHOTO_MAX);if(submitItemPhotos.length)payload.itemPhotos=submitItemPhotos.slice(0,SUBMIT_PHOTO_MAX);var submitBtn=e.target.querySelector('[type="submit"]');if(submitBtn)submitBtn.disabled=true;msg2.innerHTML='<div class="muted">正在提交至共用資料庫…</div>';Promise.resolve(submitSupport(payload)).then(function(result2){if(submitBtn)submitBtn.disabled=false;if(result2&&result2.ok){submitFlash={message:result2.message,id:result2.id,loggedIn:!!currentUser(),telegramToken:result2.telegramToken||'',editToken:result2.editToken||''};submitSelectedDates=[];submitLocationPhotos=[];submitItemPhotos=[];submitCalCursor=null;clearSubmitPhotoMsgs();submitDraftDiscard=true;render();requestAnimationFrame(function(){requestAnimationFrame(function(){var msg=document.getElementById('submitMsg');var ok=msg&&msg.querySelector('.alert-ok');if(ok){ok.setAttribute('tabindex','-1');scrollToElement(ok,{instant:true});try{ok.focus({preventScroll:true});}catch(err){try{ok.focus();}catch(err2){}}}else scrollToY(0,{instant:true});});});}else{msg2.innerHTML='<div class="alert-err">'+esc((result2&&result2.message)||'未能提交，請稍後再試。')+'</div>';scrollToElement(msg2,{instant:true});}}).catch(function(err){if(submitBtn)submitBtn.disabled=false;msg2.innerHTML='<div class="alert-err">'+esc(cloudErrorMessage(err))+'</div>';scrollToElement(msg2,{instant:true});});return;}
   if(formId==='adminSupportForm'){e.preventDefault();saveAdminSupportFromForm(e.target);return;}
