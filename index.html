@@ -17,7 +17,7 @@
      或 http://127.0.0.1:8000/hk-support-alliance-standalone.html
   以 file:// 直接雙擊開啟時，瀏覽器 CORS 通常無法連上 Supabase，頁面仍可單機瀏覽，但登入／投稿／列表不會寫入共用資料庫。
 
-  登入／註冊改用 Supabase Auth（電郵 + 密碼）。舊示範帳戶（admin@hksupport.local 等）已停用。
+  登入／註冊：新帳戶用顯示名稱及／或 Telegram 用戶名 + 密碼（唔使電郵驗證）。舊有電郵帳戶仍然可用電郵登入。
   第一個管理員請在註冊後，於 SQL Editor 把該電郵的 profiles.role 改為 admin（見 supabase-hk-support-alliance.sql）。
 
   訪客收藏仍暫存於本機（hk-support-alliance-guest-favorites）；登入後會合併到帳戶。
@@ -1481,6 +1481,7 @@ var PHOTO_SIGN_TTL=60*60*6;
 var sb=null;
 var cloud={ready:false,error:'',fileProtocol:location.protocol==='file:',authReady:false,syncing:false};
 var authProfile=null;
+var registerFlash=null;
 var photoUrlToPath={};
 var photoPathToUrl={};
 var cloudSyncGen=0;
@@ -1494,9 +1495,11 @@ function cloudErrorMessage(err){
   var low=msg.toLowerCase();
   if(/failed to fetch|networkerror|load failed|fetch/i.test(msg)&&cloud.fileProtocol)return '無法連線至共用資料庫。請改用本機 HTTP 開啟本頁（例如執行 python3 -m http.server 8000 --bind 127.0.0.1，再到 http://127.0.0.1:8000/ 開啟），唔好用 file://。';
   if(/failed to fetch|networkerror|load failed|cors/i.test(low))return cloud.fileProtocol?'無法連線至共用資料庫。請改用本機 HTTP 開啟本頁。':'無法連線至共用資料庫。請確認網絡正常後重新整理。';
-  if(/invalid login credentials|invalid_credentials|invalid email or password/i.test(low))return '電郵或密碼錯誤。';
-  if(/email not confirmed|email_not_confirmed/i.test(low))return '此電郵尚未確認。試用階段請在 Supabase Dashboard 於 Authentication → Providers → Email 關閉「Confirm email」後再試。';
-  if(/user already registered|already been registered|already registered/i.test(low))return '此電郵已被註冊。';
+  if(/invalid login credentials|invalid_credentials|invalid email or password/i.test(low))return '帳戶名稱或密碼錯誤。';
+  if(/email not confirmed|email_not_confirmed/i.test(low))return '此電郵尚未確認。若你係舊帳戶，請先完成電郵確認或改用已確認帳戶登入。';
+  if(/user already registered|already been registered|already registered/i.test(low))return '此帳戶已被註冊。';
+  if(/ambiguous_display_name/i.test(low))return '有多過一個帳戶用同一個顯示名稱。請改用 Telegram 用戶名或電郵登入。';
+  if(/need_name|至少填寫顯示名稱/i.test(low))return '請至少填寫顯示名稱或 Telegram 用戶名。';
   if(/password should be at least|password.*at least 6|weak_password/i.test(low))return '密碼至少需要 6 個字元。';
   if(/signup is disabled/i.test(low))return '目前未開放註冊，請稍後再試或聯絡管理員。';
   if(/jwt|invalid claim|session/i.test(low)&&/expired|invalid/i.test(low))return '登入已過期，請重新登入。';
@@ -1613,22 +1616,30 @@ function handleAuthSession(session){
 
 function loadProfile(user){
   if(!sb||!user){authProfile=null;return Promise.resolve();}
-  function apply(profile,favRows){
+  function publicEmail(email){
+      email=String(email||'');
+      if(!email||/@account\.invalid$/i.test(email))return '';
+      return email;
+    }
+    function apply(profile,favRows){
     var favs=(favRows||[]).map(function(r){return r.support_id;}).filter(Boolean);
+    var rawEmail=(profile&&profile.email)||user.email||'';
     authProfile={
       id:user.id,
-      email:(profile&&profile.email)||user.email||'',
+      email:publicEmail(rawEmail),
       displayName:(profile&&profile.display_name)||'',
       role:(profile&&profile.role)||'fan',
+      telegramUsername:(profile&&profile.telegram_username)||'',
+      telegramLinked:!!(profile&&profile.telegram_chat_id),
       favorites:favs
     };
   }
-  return sb.from('profiles').select('id,email,display_name,role,created_at').eq('id',user.id).maybeSingle()
+  return sb.from('profiles').select('id,email,display_name,role,telegram_username,telegram_chat_id,telegram_linked_at,created_at').eq('id',user.id).maybeSingle()
     .then(function(res){
       if(res.error)throw res.error;
       var profile=res.data;
       var wait=profile?Promise.resolve(profile):new Promise(function(ok){setTimeout(ok,500);}).then(function(){
-        return sb.from('profiles').select('id,email,display_name,role,created_at').eq('id',user.id).maybeSingle()
+        return sb.from('profiles').select('id,email,display_name,role,telegram_username,telegram_chat_id,telegram_linked_at,created_at').eq('id',user.id).maybeSingle()
           .then(function(res2){if(res2.error)throw res2.error;return res2.data;});
       });
       return wait;
@@ -1976,33 +1987,90 @@ function safeReturnPath(p){
   return allowed[p]?p:'';
 }
 
-function login(email,password){
-  if(!String(email||'').trim()||!password)return Promise.resolve({ok:false,message:'請填寫電郵與密碼'});
-  return ensureCloud().then(function(){
-    return sb.auth.signInWithPassword({email:String(email).trim(),password:String(password)});
-  }).then(function(res){
+function applyAuthTokens(payload){
+  if(!payload||!payload.access_token||!payload.refresh_token)return Promise.resolve({ok:false,message:'未能建立登入狀態'});
+  return sb.auth.setSession({access_token:payload.access_token,refresh_token:payload.refresh_token}).then(function(res){
     if(res.error)return {ok:false,message:cloudErrorMessage(res.error)};
     return handleAuthSession(res.data&&res.data.session).then(function(){return refreshCloudData();}).then(function(){
-      return {ok:true,message:'登入成功'};
+      return {ok:true,message:payload.message||'成功'};
+    });
+  });
+}
+function callAuthFunction(name,body){
+  return fetch(SUPABASE_URL+'/functions/v1/'+name,{
+    method:'POST',
+    headers:{
+      'Content-Type':'application/json',
+      'apikey':SUPABASE_ANON_KEY,
+      'Authorization':'Bearer '+SUPABASE_ANON_KEY
+    },
+    body:JSON.stringify(body||{})
+  }).then(function(res){
+    return res.text().then(function(text){
+      var data=null;
+      try{data=text?JSON.parse(text):null;}catch(err){data=null;}
+      return {httpOk:res.ok,status:res.status,data:data,raw:text};
+    });
+  });
+}
+function login(identifier,password){
+  var id=String(identifier||'').trim();
+  if(!id||!password)return Promise.resolve({ok:false,message:'請填寫帳戶名稱同密碼'});
+  return ensureCloud().then(function(){
+    if(id.indexOf('@')>0){
+      return sb.auth.signInWithPassword({email:id,password:String(password)}).then(function(res){
+        if(res.error)return {ok:false,message:cloudErrorMessage(res.error)};
+        return handleAuthSession(res.data&&res.data.session).then(function(){return refreshCloudData();}).then(function(){
+          return {ok:true,message:'登入成功'};
+        });
+      });
+    }
+    return callAuthFunction('login-account',{identifier:id,password:String(password)}).then(function(out){
+      if(!out.data||!out.data.ok){
+        return {ok:false,message:(out.data&&out.data.message)||'帳戶名稱或密碼錯誤。'};
+      }
+      return applyAuthTokens(out.data).then(function(r){
+        if(r&&r.ok)r.message='登入成功';
+        return r;
+      });
     });
   }).catch(function(err){return {ok:false,message:cloudErrorMessage(err)};});
 }
-function register(email,password,displayName){
-  var trimmed=String(email||'').trim().toLowerCase();
+function register(displayName,telegramUsername,password){
   var name=String(displayName||'').trim();
-  if(!trimmed||!password||!name)return Promise.resolve({ok:false,message:'請填寫所有欄位'});
+  var tg=String(telegramUsername||'').trim().replace(/^@+/,'');
+  if(!name&&!tg)return Promise.resolve({ok:false,message:'請至少填寫顯示名稱或 Telegram 用戶名'});
+  if(!password)return Promise.resolve({ok:false,message:'請填寫密碼'});
   if(String(password).length<6)return Promise.resolve({ok:false,message:'密碼至少需要 6 個字元'});
   return ensureCloud().then(function(){
-    return sb.auth.signUp({email:trimmed,password:String(password),options:{data:{display_name:name}}});
-  }).then(function(res){
-    if(res.error)return {ok:false,message:cloudErrorMessage(res.error)};
-    if(!res.data||!res.data.session){
-      return {ok:false,message:'帳戶已建立，但尚未可登入。試用階段請在 Supabase Dashboard 於 Authentication → Providers → Email 關閉「Confirm email」，然後再登入。若已開啟確認電郵，請先到信箱完成確認。'};
-    }
-    return handleAuthSession(res.data.session).then(function(){return refreshCloudData();}).then(function(){
-      return {ok:true,message:'註冊成功，已自動登入'};
+    return callAuthFunction('register-account',{
+      display_name:name,
+      telegram_username:tg,
+      password:String(password)
+    }).then(function(out){
+      if(!out.data||!out.data.ok){
+        return {ok:false,message:(out.data&&out.data.message)||'註冊失敗，請稍後再試。'};
+      }
+      if(!out.data.access_token){
+        return {ok:true,needsLogin:true,message:out.data.message||'註冊成功，請登入。'};
+      }
+      return applyAuthTokens(out.data).then(function(r){
+        if(r&&r.ok){
+          r.message='註冊成功';
+          r.registered=true;
+        }
+        return r;
+      });
     });
   }).catch(function(err){return {ok:false,message:cloudErrorMessage(err)};});
+}
+function createAccountTelegramLinkToken(){
+  return ensureCloud().then(function(){
+    return sb.rpc('create_account_telegram_link');
+  }).then(function(res){
+    if(res.error)throw res.error;
+    return String(res.data||'');
+  });
 }
 function logout(){
   listFilters=emptyListFilters();
@@ -3656,20 +3724,47 @@ function pageLogin(){
     if(needAdmin)return '<div class="card" style="max-width:28rem;margin:0 auto;text-align:center"><h1 class="page-title">需要管理員權限</h1><p class="muted" style="margin-top:.75rem">你而家登入緊係 <strong>'+esc(u.displayName)+'</strong>，呢個帳戶冇管理後台權限。若要進入後台，請先登出，再用管理員帳戶登入。</p><div class="row" style="justify-content:center;margin-top:1rem"><a href="#/account" class="btn-secondary" data-nav>返回帳戶</a><button type="button" class="btn-primary" data-action="logout">登出</button></div></div>';
     return '<div class="card" style="max-width:28rem;margin:0 auto;text-align:center"><p>你已登入為 <strong>'+esc(u.displayName)+'</strong></p><div class="row" style="justify-content:center;margin-top:1rem"><a href="#/account" class="btn-primary" data-nav>前往帳戶</a><button type="button" class="btn-secondary" data-action="logout">登出</button></div></div>';
   }
-  return '<div id="loginPage" style="max-width:28rem;margin:0 auto" class="space-y">'+cloudNoticeHtml()+'<div id="loginIntro"><h1 class="page-title">'+(loginMode==='login'?'登入':'註冊帳戶')+'</h1><p class="page-sub">用電郵與密碼註冊或登入後可以收藏，並喺帳戶查看自己嘅投稿。應援投稿無需登入亦可提交（待審）。</p></div>'+
+  return '<div id="loginPage" style="max-width:28rem;margin:0 auto" class="space-y">'+cloudNoticeHtml()+'<div id="loginIntro"><h1 class="page-title">'+(loginMode==='login'?'登入':'註冊帳戶')+'</h1><p class="page-sub">'+(loginMode==='login'?'用顯示名稱、Telegram 用戶名或電郵，加密碼登入。登入後可以收藏，並喺帳戶查看自己嘅投稿。':'填顯示名稱同／或 Telegram 用戶名，再設密碼即可註冊（唔使電郵、唔使收驗證信）。應援投稿無需登入亦可提交（待審）。')+'</p></div>'+
     '<div class="seg"><button type="button" class="'+(loginMode==='login'?'on':'')+'" data-login-mode="login">登入</button><button type="button" class="'+(loginMode==='register'?'on':'')+'" data-login-mode="register">註冊</button></div>'+
-    '<form class="card space-y" id="loginForm">'+(loginMode==='register'?'<div><label class="label" for="loginDisplayName">顯示名稱</label><input class="field" id="loginDisplayName" name="displayName" required /></div>':'')+
-    '<div><label class="label" for="loginEmail">電郵</label><input type="email" class="field" id="loginEmail" name="email" required autocomplete="username" /></div>'+
-    '<div><label class="label" for="loginPassword">密碼</label><input type="password" class="field" id="loginPassword" name="password" required minlength="6" autocomplete="'+(loginMode==='login'?'current-password':'new-password')+'" /></div>'+(loginMode==='register'?'<p class="muted" style="font-size:.75rem;margin:0">密碼至少 6 個字元。</p>':'')+
+    '<form class="card space-y" id="loginForm">'+(loginMode==='register'
+      ? '<div><label class="label" for="loginDisplayName">顯示名稱</label><input class="field" id="loginDisplayName" name="displayName" autocomplete="nickname" /></div>'+
+        '<div><label class="label" for="loginTelegram">Telegram 用戶名</label><input class="field" id="loginTelegram" name="telegramUsername" autocomplete="off" placeholder="例如 myname（可留空）" /><p class="muted" style="font-size:.75rem;margin:.35rem 0 0">*可連結Telegram更近貼更新</p></div>'
+      : '<div><label class="label" for="loginIdentifier">顯示名稱／Telegram／電郵</label><input class="field" id="loginIdentifier" name="identifier" required autocomplete="username" /></div>')+
+    '<div><label class="label" for="loginPassword">密碼</label><input type="password" class="field" id="loginPassword" name="password" required minlength="6" autocomplete="'+(loginMode==='login'?'current-password':'new-password')+'" /></div>'+(loginMode==='register'?'<p class="muted" style="font-size:.75rem;margin:0">顯示名稱同 Telegram 用戶名可以兩樣都填，或者只填一樣。密碼至少 6 個字元。</p>':'')+
     '<div id="loginMsg"></div><button type="submit" class="btn-primary" style="width:100%">'+(loginMode==='login'?'登入':'註冊')+'</button>'+(loginMode==='register'?'<p class="legal-hint">註冊即表示你已閱讀並同意 <a href="#/legal?s=terms" class="linkish" data-nav>使用條款</a> 及 <a href="#/legal?s=privacy" class="linkish" data-nav>私隱政策</a>。</p>':'')+'</form>'+
-    '<div class="card" style="font-size:.875rem"><p style="margin:0;font-weight:500;color:#f3e8ff">關於帳戶</p><p class="muted" style="margin:.5rem 0 0;line-height:1.7">請用你自己嘅電郵註冊。舊有示範帳戶已經停用。</p></div></div>';
+    '<div class="card" style="font-size:.875rem"><p style="margin:0;font-weight:500;color:#f3e8ff">關於帳戶</p><p class="muted" style="margin:.5rem 0 0;line-height:1.7">新帳戶唔使填電郵，註冊成功後可以連結 Telegram 機械人「香港應援聯盟 by EyesOnMedia」。已有電郵帳戶仍然可以用電郵登入。</p></div></div>';
+}
+function accountTelegramCardHtml(u,flash){
+  var linked=!!(u&&u.telegramLinked);
+  var tg=u&&u.telegramUsername?String(u.telegramUsername):'';
+  var h='<section class="card" id="accountTelegramCard"><h2 style="margin:0;font-size:1.125rem">📲 連結 Telegram</h2>';
+  if(flash&&flash.needTelegram){
+    h+='<div class="alert-ok" style="margin:.75rem 0 0"><p style="margin:0;font-weight:600">註冊成功</p><p style="margin:.35rem 0 0;font-size:.9rem">帳戶已建立並自動登入。建議而家連結 Telegram，接收更近貼更新。</p></div>';
+  }
+  if(linked){
+    h+='<p style="margin:.75rem 0 0;font-size:.9rem">✅ 已連結 Telegram'+(tg?'（@'+esc(tg)+'）':'')+'。</p>'+
+      '<p class="muted" style="margin:.4rem 0 0;font-size:.8rem">之後可以喺機械人睇更新；追蹤偶像請到「追蹤偶像」頁。</p>';
+  }else{
+    h+='<ol class="follow-steps" style="margin:.75rem 0 0"><li>撳下面掣，開啟機械人「香港應援聯盟 by EyesOnMedia」</li><li>喺 Telegram 撳 Start（開始）</li><li>機械人會確認已連結你嘅網站帳戶</li></ol>'+
+      '<p style="margin:.75rem 0 0"><button type="button" class="btn-primary" data-action="account-link-telegram">喺 Telegram 連結帳戶</button></p>'+
+      '<p class="muted" style="margin:.45rem 0 0;font-size:.75rem">唔使靠你喺註冊時打嘅用戶名嚟證明身份；撳 Start 之後先會確認係邊個 Telegram。</p>';
+  }
+  h+='</section>';
+  return h;
 }
 function pageAccount(){
   var u=currentUser();if(!u){navigate('login?next=account');return '<p class="muted">請先登入…</p>';}
   var favorites=sortSupportsByDate(data.supports.filter(function(s){return u.favorites.indexOf(s.id)>=0;}));
   var mine=sortSupportsByDate(data.supports.filter(function(s){return s.submitterId===u.id;}));
-  return '<div class="space-y">'+cloudNoticeHtml()+'<div class="flex-start-between"><div><h1 class="page-title">我的帳戶</h1><p class="page-sub">'+esc(u.displayName)+' · '+esc(u.email)+(u.role==='admin'&&u.displayName!=='管理員'?' · 管理員':'')+'</p></div>'+
+  var flash=registerFlash;registerFlash=null;
+  var subBits=[];
+  if(u.displayName)subBits.push(esc(u.displayName));
+  if(u.email)subBits.push(esc(u.email));
+  if(u.telegramUsername)subBits.push('@'+esc(u.telegramUsername));
+  if(u.role==='admin'&&u.displayName!=='管理員')subBits.push('管理員');
+  return '<div class="space-y">'+cloudNoticeHtml()+'<div class="flex-start-between"><div><h1 class="page-title">我的帳戶</h1><p class="page-sub">'+subBits.join(' · ')+'</p></div>'+
     '<div class="row">'+(u.role==='admin'?'<a href="#/admin" class="btn-primary" data-nav>管理後台</a>':'')+'<button type="button" class="btn-secondary" data-action="logout">登出</button></div></div>'+
+    accountTelegramCardHtml(u,flash)+
     '<section><h2 style="margin:0 0 .75rem;font-size:1.125rem">我的收藏（'+favorites.length+'）</h2>'+(favorites.length===0?'<p class="card muted" style="font-size:.875rem">尚未收藏。到 <a href="#/supports" class="linkish" data-nav>應援列表</a> 撳心心即可。</p>':'<div class="grid-2">'+favorites.map(function(s){return supportCard(s,false);}).join('')+'</div>')+'</section>'+
     '<section class="card"><h2 style="margin:0 0 .5rem;font-size:1.125rem">⭐ 我的 Follow（追蹤偶像）</h2><p class="muted" style="margin:0 0 .6rem;font-size:.875rem">收藏你嘅偶像，並連結 Telegram 睇返名單。</p><a href="#/follow" class="btn-secondary" data-nav>前往追蹤偶像</a></section>'+
     '<section><h2 style="margin:0 0 .75rem;font-size:1.125rem">我的投稿（'+mine.length+'）</h2>'+(mine.length===0?'<p class="card muted" style="font-size:.875rem">尚未投稿。前往 <a href="#/submit" class="linkish" data-nav>應援投稿</a>。</p>':'<div class="grid-2">'+mine.map(function(s){return '<div>'+supportCard(s,true)+accountSubmitterManageHtml(s)+'</div>';}).join('')+'</div>')+'</section>'+
@@ -3835,7 +3930,7 @@ function pageLegal(){
       '<p>你使用本網站（包括瀏覽、註冊帳戶、登入或投稿），即表示你已閱讀並同意本頁嘅使用條款及私隱政策。如果你唔同意，請停止使用本網站。</p>'+
       '<h3>3. 帳戶與免登入投稿</h3>'+
       '<ul>'+
-        '<li>你可以註冊帳戶（以電郵及密碼），登入後可以收藏應援，並喺帳戶查看自己嘅投稿紀錄。</li>'+
+        '<li>你可以註冊帳戶（顯示名稱及／或 Telegram 用戶名，再加密碼；舊帳戶亦可用電郵），登入後可以收藏應援，並喺帳戶查看自己嘅投稿紀錄。</li>'+
         '<li>未註冊嘅訪客亦可以直接投稿，唔需要登入。</li>'+
         '<li>請妥善保管你嘅登入資料，唔好將帳戶借俾他人使用。如發現帳戶被盜用，請盡快聯絡我哋。</li>'+
         '<li>請提供真實可用嘅資料，唔好冒充他人或機構。</li>'+
@@ -3878,7 +3973,7 @@ function pageLegal(){
       '<h3>1. 我哋收集哪些資料</h3>'+
       '<p>視乎你點樣使用本網站，我哋可能收集以下資料：</p>'+
       '<ul>'+
-        '<li><strong>註冊帳戶：</strong>電郵地址、顯示名稱，以及登入用嘅密碼（由帳戶系統處理）。</li>'+
+        '<li><strong>註冊帳戶：</strong>顯示名稱及／或 Telegram 用戶名、登入用密碼；舊帳戶可能包括電郵地址（由帳戶系統處理）。如你連結 Telegram，亦會保存對應嘅 Telegram 對話識別。</li>'+
         '<li><strong>投稿內容：</strong>應援名稱、說明、相關活動、歌手／團體、類型、日期、地區、派發位置、發起者／歌迷會 IG、應援貼文連結、詳細說明與領取指引。</li>'+
         '<li><strong>投稿相片：</strong>你上載嘅派發位置相片及應援物實物照。</li>'+
         '<li><strong>審批用聯絡資料：</strong>主辦方聯絡 IG；如你已登入，亦包括投稿帳戶及其電郵，方便管理員核實。</li>'+
@@ -3902,7 +3997,7 @@ function pageLegal(){
       '</ul>'+
       '<p>因此，你嘅資料可能會儲存或處理於香港以外嘅地方。</p>'+
       '<h3>5. 哪些資料會公開</h3>'+
-      '<p>已核准應援嘅內容會對所有訪客公開，包括應援說明、日期、地點、發起者／歌迷會 IG、貼文連結，以及派發位置相片／應援物實物照。未核准或被拒絕嘅投稿不會喺公開列表顯示。你嘅註冊電郵、顯示名稱及主辦方聯絡 IG 不會公開。</p>'+
+      '<p>已核准應援嘅內容會對所有訪客公開，包括應援說明、日期、地點、發起者／歌迷會 IG、貼文連結，以及派發位置相片／應援物實物照。未核准或被拒絕嘅投稿不會喺公開列表顯示。你嘅註冊電郵（如有）、顯示名稱、Telegram 用戶名及主辦方聯絡 IG 不會公開。</p>'+
       '<p>請避免喺公開內容或相片入面包含你唔想公開嘅個人資料（例如樣貌、車牌、住址）。</p>'+
       '<h3>6. 保安與保留</h3>'+
       '<ul>'+
@@ -4263,6 +4358,20 @@ document.addEventListener('click',function(e){
   if(t.id==='menuBtn'){mobileOpen=!mobileOpen;renderNav();return;}
   if(t.hasAttribute('data-nav')){mobileOpen=false;var navTo=(String(t.getAttribute('href')||'').replace(/^#\/?/,'').split('?')[0]||'');if((navTo===''||navTo==='home'||ROUTES[navTo])&&navTo==='calendar'&&route()!=='calendar'&&!pendingCalScroll){var ntk=todayKey(),ntp=ntk.split('-').map(Number);calSelected=ntk;calCursor=new Date(ntp[0],ntp[1]-1,1);}renderNav();return;}
   if(t.dataset.action==='logout'){logout();return;}
+  if(t.dataset.action==='account-link-telegram'){
+    e.preventDefault();
+    var btn=t;
+    if(btn.disabled)return;
+    btn.disabled=true;
+    createAccountTelegramLinkToken().then(function(tok){
+      if(!tok){showAppToast('未能產生連結，請稍後再試');btn.disabled=false;return;}
+      window.location.href='https://t.me/EyesOnMediaBot?start=r_'+encodeURIComponent(tok);
+    }).catch(function(err){
+      showAppToast(cloudErrorMessage(err));
+      btn.disabled=false;
+    });
+    return;
+  }
   if(t.dataset.action==='close-lightbox'){closeLightbox();return;}
   if(t.dataset.action==='close-support-modal'){closeSupportModal();return;}
   if(t.dataset.submitDay){var sd=t.dataset.submitDay,si=submitSelectedDates.indexOf(sd);if(si>=0)submitSelectedDates.splice(si,1);else submitSelectedDates.push(sd);setSubmitDates(submitSelectedDates,{jump:false});return;}
@@ -4602,7 +4711,7 @@ document.addEventListener('submit',function(e){
   var formId=e.target&&e.target.getAttribute?e.target.getAttribute('id'):'';
   if(formId==='homeSearchForm'){e.preventDefault();var hq=e.target.q?e.target.q.value:(document.getElementById('homeSearchInput')&&document.getElementById('homeSearchInput').value)||'';applySupportSearch(hq,'');return;}
   if(formId==='seatViewForm'){e.preventDefault();seatCode=String(e.target.seat.value||'').trim();var url=buildFlytixUrl(seatVenue,seatMode,seatCode);window.open(url,'_blank','noopener,noreferrer');render();return;}
-  if(formId==='loginForm'){e.preventDefault();var fd=new FormData(e.target);var msg=document.getElementById('loginMsg');var btn=e.target.querySelector('[type="submit"]');if(btn)btn.disabled=true;if(msg)msg.innerHTML='<p class="muted" style="margin:0">正在處理…</p>';var job=loginMode==='login'?login(fd.get('email'),fd.get('password')):register(fd.get('email'),fd.get('password'),fd.get('displayName'));Promise.resolve(job).then(function(result){if(btn)btn.disabled=false;if(result&&result.ok){var next=safeReturnPath(routeQuery().next);var uAfter=currentUser();if(next==='admin'&&(!uAfter||uAfter.role!=='admin'))next='account';navigate(next||'account');}else if(msg)msg.innerHTML='<p class="alert-err" style="margin:0">'+esc((result&&result.message)||'登入失敗，請稍後再試。')+'</p>';}).catch(function(err){if(btn)btn.disabled=false;if(msg)msg.innerHTML='<p class="alert-err" style="margin:0">'+esc(cloudErrorMessage(err))+'</p>';});return;}
+  if(formId==='loginForm'){e.preventDefault();var fd=new FormData(e.target);var msg=document.getElementById('loginMsg');var btn=e.target.querySelector('[type="submit"]');if(btn)btn.disabled=true;if(msg)msg.innerHTML='<p class="muted" style="margin:0">正在處理…</p>';var job=loginMode==='login'?login(fd.get('identifier'),fd.get('password')):register(fd.get('displayName'),fd.get('telegramUsername'),fd.get('password'));Promise.resolve(job).then(function(result){if(btn)btn.disabled=false;if(result&&result.ok){if(result.registered){registerFlash={message:'註冊成功',needTelegram:true};}var next=safeReturnPath(routeQuery().next);var uAfter=currentUser();if(next==='admin'&&(!uAfter||uAfter.role!=='admin'))next='account';navigate(next||'account');}else if(msg)msg.innerHTML='<p class="alert-err" style="margin:0">'+esc((result&&result.message)||'登入失敗，請稍後再試。')+'</p>';}).catch(function(err){if(btn)btn.disabled=false;if(msg)msg.innerHTML='<p class="alert-err" style="margin:0">'+esc(cloudErrorMessage(err))+'</p>';});return;}
   if(formId==='submitForm'){e.preventDefault();var problem=submitFieldProblem();if(problem){showSubmitProblem(problem);return;}var fd2=new FormData(e.target);var eventModeNew=!document.getElementById('eventNew').classList.contains('hidden');var artistModeNew=!document.getElementById('artistNew').classList.contains('hidden');var finalEvent=eventModeNew?String(fd2.get('newEventName')||'').trim():String(fd2.get('eventName')||'');var finalArtist=artistModeNew?String(fd2.get('newArtist')||'').trim():String(fd2.get('artist')||'');var msg2=document.getElementById('submitMsg');if(!finalEvent||!finalArtist){msg2.innerHTML='<div class="alert-err">請選擇或填寫活動名稱與歌手／團體</div>';scrollToElement(msg2,{instant:true});return;}var postUrl=String(fd2.get('postUrl')||'').trim();if(!/^https?:\/\//i.test(postUrl)){showSubmitProblem({el:document.getElementById('submitPostUrl'),msg:'應援貼文連結請以 http:// 或 https:// 開頭'});return;}var organizerIg=String(fd2.get('organizerIg')||'').trim().replace(/^@+/,'').trim();if(!organizerIg){showSubmitProblem({el:document.getElementById('submitIg'),msg:'請填寫發起者／歌迷會 IG 帳號'});return;}organizerIg='@'+organizerIg;var contactIg=String(fd2.get('contactIg')||'').trim().replace(/^@+/,'').trim();if(!contactIg){showSubmitProblem({el:document.getElementById('submitContactIg'),msg:'請填寫主辦方聯絡 IG 帳號（僅供審批核實，不會公開）'});return;}contactIg='@'+contactIg;var dates=normalizeDateList(submitSelectedDates);if(!dates.length)dates=normalizeDateList(String(fd2.get('dates')||'').split(/[,，\s]+/));if(!dates.length){showSubmitProblem({el:document.getElementById('submitRangeFrom'),scroll:document.getElementById('submitCalWrap'),msg:'請至少選擇一個活動日期'});return;}var location=String(fd2.get('location')||'').trim();if(!location){showSubmitProblem({el:document.getElementById('submitLocation'),msg:'請填寫派發位置'});return;}var region=String(fd2.get('region')||'').trim();if(!region){showSubmitProblem({el:document.getElementById('regionSelect'),msg:'請選擇表演場地或地區'});return;}if(region==='其他'){var regionOther=String(fd2.get('regionOther')||'').trim();if(!regionOther){showSubmitProblem({el:document.getElementById('regionOther'),msg:'請註明具體場地'});return;}region=regionOther;}var name=String(fd2.get('name')||'').trim();var payload={name:name,description:String(fd2.get('description')||'').trim()||name,quota:String(fd2.get('quota')||'').trim(),eventName:finalEvent,artist:finalArtist,type:String(fd2.get('type')),region:region,location:location,date:dates[0],dates:dates,organizerIg:organizerIg,contactIg:contactIg,postUrl:postUrl,details:String(fd2.get('details')||'').trim(),dispenseStatus:'distributing'};if(submitLocationPhotos.length)payload.locationPhotos=submitLocationPhotos.slice(0,SUBMIT_PHOTO_MAX);if(submitItemPhotos.length)payload.itemPhotos=submitItemPhotos.slice(0,SUBMIT_PHOTO_MAX);var submitBtn=e.target.querySelector('[type="submit"]');if(submitBtn)submitBtn.disabled=true;msg2.innerHTML='<div class="muted">正在提交至共用資料庫…</div>';Promise.resolve(submitSupport(payload)).then(function(result2){if(submitBtn)submitBtn.disabled=false;if(result2&&result2.ok){submitFlash={message:result2.message,id:result2.id,loggedIn:!!currentUser(),telegramToken:result2.telegramToken||'',editToken:result2.editToken||''};submitSelectedDates=[];submitLocationPhotos=[];submitItemPhotos=[];submitCalCursor=null;clearSubmitPhotoMsgs();submitDraftDiscard=true;render();requestAnimationFrame(function(){requestAnimationFrame(function(){var msg=document.getElementById('submitMsg');var ok=msg&&msg.querySelector('.alert-ok');if(ok){ok.setAttribute('tabindex','-1');scrollToElement(ok,{instant:true});try{ok.focus({preventScroll:true});}catch(err){try{ok.focus();}catch(err2){}}}else scrollToY(0,{instant:true});});});}else{msg2.innerHTML='<div class="alert-err">'+esc((result2&&result2.message)||'未能提交，請稍後再試。')+'</div>';scrollToElement(msg2,{instant:true});}}).catch(function(err){if(submitBtn)submitBtn.disabled=false;msg2.innerHTML='<div class="alert-err">'+esc(cloudErrorMessage(err))+'</div>';scrollToElement(msg2,{instant:true});});return;}
   if(formId==='adminSupportForm'){e.preventDefault();saveAdminSupportFromForm(e.target);return;}
   if(formId==='bannerForm'){e.preventDefault();var fd3=new FormData(e.target);var id3=String(fd3.get('id')||'')||uid();var expiry3=String(fd3.get('expiryDate')||'').trim();upsertBanner({id:id3,title:String(fd3.get('title')||''),subtitle:String(fd3.get('subtitle')||''),imageUrl:String(fd3.get('imageUrl')||''),link:String(fd3.get('link')||'#/'),gradient:String(fd3.get('gradient')||GRADIENT_OPTIONS[0]),order:Number(fd3.get('order')||1),active:e.target.active.checked,expiryDate:isYmd(expiry3)?expiry3:''});return;}
