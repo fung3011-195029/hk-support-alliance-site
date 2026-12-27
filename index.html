@@ -3459,7 +3459,7 @@ function pageHome(){
   if(!hasAny){
     timeline=(sheetSync.status==='loading'?'<p class="empty-dash">正在同步最新活動…</p>':'<p class="empty-dash">今日暫時未有已核准應援或行事曆活動。'+(upcomingHtml?'可以先睇下面「即將到來」，或':'可以')+'到「行事曆」或「應援列表」搵未來活動，亦歡迎投稿新資訊。</p>')+upcomingHtml;
   }else timeline='<ol class="timeline">'+events.map(function(e){return '<li><span class="dot"></span><div class="box"><div class="row"><span class="badge" style="background:rgba(232,121,249,.2);color:#f5d0fe">'+esc(EVENT_TYPE_LABELS[e.type])+'</span><span style="font-size:.875rem;font-weight:600">'+esc(e.title)+'</span></div><p class="muted" style="margin:.35rem 0 0;font-size:.75rem">'+esc(e.artist)+(e.venueOrRegion?' · '+esc(e.venueOrRegion):'')+'</p>'+eventNotesHtml(e)+'</div></li>';}).join('')+
-    supports.map(function(s){return '<li><span class="dot pink"></span><div class="box"><div class="row"><span class="badge" style="background:rgba(236,72,153,.2);color:#fbcfe8">🎁 '+esc(SUPPORT_TYPE_LABELS[s.type])+'</span>'+paidBadgeHtml(s)+'<span style="font-size:.875rem;font-weight:600">'+esc(s.name)+'</span></div><p class="muted" style="margin:.35rem 0 0;font-size:.75rem">'+esc(s.artist)+' · 配額 '+esc(s.quota)+'</p><p style="margin:.35rem 0 0;font-size:.75rem;color:rgba(243,232,255,.8)">📍 '+esc(s.location)+'</p>'+locationPhotosHtml(s)+'</div></li>';}).join('')+'</ol>'+upcomingHtml;
+    supports.map(function(s){return '<li><span class="dot pink"></span><div class="box"><div class="row"><span class="badge" style="background:rgba(236,72,153,.2);color:#fbcfe8">🎁 '+esc(SUPPORT_TYPE_LABELS[s.type])+'</span>'+paidBadgeHtml(s)+'<span style="font-size:.875rem;font-weight:600">'+esc(s.name)+'</span></div><p class="muted" style="margin:.35rem 0 0;font-size:.75rem">'+esc(s.artist)+(String(s.quota||'').trim()?' · 配額 '+esc(String(s.quota).trim()):'')+'</p><p style="margin:.35rem 0 0;font-size:.75rem;color:rgba(243,232,255,.8)">📍 '+esc(s.location)+'</p>'+locationPhotosHtml(s)+'</div></li>';}).join('')+'</ol>'+upcomingHtml;
   return '<div class="space-y">'+cloudNoticeHtml()+heroActionsPanel()+'<div id="bannerCarousel"></div>'+
     homeSearchHtml()+featuredRowHtml()+
     '<nav class="home-shortcuts" aria-label="快捷入口"><a href="#/submit" class="btn-primary" data-nav>應援投稿</a><a href="#/calendar" class="btn-secondary" data-nav>行事曆</a><a href="#/supports" class="btn-secondary" data-nav>應援列表</a><a href="#/follow" class="btn-secondary" data-nav>⭐ 追蹤偶像</a>'+(!u?'<a href="#/login" class="btn-secondary" data-nav>登入／註冊</a>':'')+'</nav>'+
@@ -3488,22 +3488,34 @@ function paidHttpUrl(u){
   try{var x=new URL(u);if(x.protocol!=='http:'&&x.protocol!=='https:')return '';}catch(err){return '';}
   return u;
 }
-function paidIgFallbackHtml(item,state){
+function paidIgFallbackHtml(item,state,notifyFailed){
   var post=paidHttpUrl((state&&state.post_url)||(item&&item.postUrl));
   var ig=String((state&&state.organizer_ig)||(item&&item.organizerIg)||'').trim().replace(/^@+/,'');
   if(ig&&!/^[A-Za-z0-9._]{1,30}$/.test(ig))ig='';
   var h='<div class="paid-box" style="margin-top:.6rem;background:rgba(236,72,153,.08);border-color:rgba(236,72,153,.3)">';
-  h+='<p style="margin:0;font-weight:600">💬 投稿者未連結 Telegram</p>';
+  h+='<p style="margin:0;font-weight:600">'+(notifyFailed?'💬 可以用應援貼文聯絡投稿者':'💬 投稿者未連結 Telegram')+'</p>';
   if(post){
     var isIg=/instagram\.com/i.test(post);
-    h+='<p>呢位投稿者未連結 Telegram，網站未能用 Telegram 通知佢。你可以打開'+(isIg?'呢個應援嘅 IG 帖文':'呢個應援嘅貼文')+'，自己 DM 投稿者聯絡：</p>';
+    if(notifyFailed){
+      h+='<p>你可以打開'+(isIg?'呢個應援嘅 IG 帖文':'呢個應援嘅貼文')+'，自己 DM 投稿者聯絡：</p>';
+    }else{
+      h+='<p>呢位投稿者未連結 Telegram，網站未能用 Telegram 通知佢。你可以打開'+(isIg?'呢個應援嘅 IG 帖文':'呢個應援嘅貼文')+'，自己 DM 投稿者聯絡：</p>';
+    }
     h+='<p style="margin:.45rem 0 0"><a class="btn-secondary btn-sm" href="'+esc(post)+'" target="_blank" rel="noopener noreferrer">'+(isIg?'打開 IG 帖文':'打開應援貼文')+' ↗</a></p>';
     h+='<p style="margin:.35rem 0 0;font-size:.8rem;word-break:break-all"><a href="'+esc(post)+'" target="_blank" rel="noopener noreferrer" style="text-decoration:underline;color:#fbcfe8">'+esc(post)+'</a></p>';
   }else if(ig){
-    h+='<p>呢位投稿者未連結 Telegram，網站未能用 Telegram 通知佢，而呢個應援亦冇可用嘅帖文連結。你可以打開發起者／歌迷會嘅 IG，自己 DM 投稿者聯絡：</p>';
+    if(notifyFailed){
+      h+='<p>呢個應援冇可用嘅帖文連結。你可以打開發起者／歌迷會嘅 IG，自己 DM 投稿者聯絡：</p>';
+    }else{
+      h+='<p>呢位投稿者未連結 Telegram，網站未能用 Telegram 通知佢，而呢個應援亦冇可用嘅帖文連結。你可以打開發起者／歌迷會嘅 IG，自己 DM 投稿者聯絡：</p>';
+    }
     h+='<p style="margin:.45rem 0 0"><a class="btn-secondary btn-sm" href="https://www.instagram.com/'+esc(ig)+'/" target="_blank" rel="noopener noreferrer">IG @'+esc(ig)+' ↗</a></p>';
   }else{
-    h+='<p>呢位投稿者未連結 Telegram，網站未能用 Telegram 通知佢，而呢個應援亦冇可用嘅帖文連結或 IG 帳號。</p>';
+    if(notifyFailed){
+      h+='<p>呢個應援亦冇可用嘅帖文連結或 IG 帳號。</p>';
+    }else{
+      h+='<p>呢位投稿者未連結 Telegram，網站未能用 Telegram 通知佢，而呢個應援亦冇可用嘅帖文連結或 IG 帳號。</p>';
+    }
   }
   h+='<p style="margin:.45rem 0 0">價錢、交收同過數，請你同投稿者喺 Instagram 自己傾。本網站唔會顯示 PayMe 收款碼、FPS 或其他收款資料。</p>';
   h+='</div>';
@@ -3557,7 +3569,7 @@ function paidSupportSectionHtml(item){
     h+='<p style="margin:.2rem 0 0"><span class="badge paid-badge">已記錄：你想要</span></p>';
     if(linked)h+=paidLinkedResultHtml(!!it.submitterNotified);
     else h+=paidIgFallbackHtml(item,state);
-    if(linked&&!it.submitterNotified)h+=paidIgFallbackHtml(item,state);
+    if(linked&&!it.submitterNotified)h+=paidIgFallbackHtml(item,state,true);
     h+='<p class="paid-note" style="font-weight:600">⚠️ '+esc(PAID_PAY_REMINDER)+'</p>';
   }
   h+='<p class="paid-note">'+esc(PAID_SUPPORT_NOTE)+'</p></div></div>';
