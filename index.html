@@ -965,14 +965,8 @@ function applyEventDefaults(){
   var eventCombo=document.getElementById('eventCombo');
   if(!sel||(eventCombo&&eventCombo.classList.contains('hidden')))return;
   var p=eventProfile(sel.value);
-  if(p.artist){
-    setArtistSelectMode();
-    setComboValue('artist',p.artist,{skipDefaults:true});
-  }
-  if(p.type==='birthday'||p.type==='concert'){
-    var typ=document.getElementById('typeSelect');
-    if(typ){typ.value=p.type;syncRegionOptions(p.type);}
-  }
+  // 應援類型由投稿者先選，選擇活動時保留該類型。
+  syncSubmitEventArtist();
   if(p.dates&&p.dates.length)setSubmitDates(p.dates);
   else if(p.date)setSubmitDates([p.date]);
   if(p.venue){
@@ -1108,6 +1102,12 @@ function refreshCatalog(){
   if(typeof communityApproved!=='undefined')(communityApproved||[]).forEach(function(r){if(r&&r.status==='approved'&&r.kind==='star'){var cn=String(r.star_name||'').trim();if(cn&&data.artists.indexOf(cn)<0)data.artists.push(cn);}});
   data.eventNames=Object.keys(nameSet).sort(function(a,b){return a.localeCompare(b,'zh-HK');});
   data.artists.sort(function(a,b){return a.localeCompare(b,'zh-HK');});
+  var lateForm=document.getElementById('submitForm'),lateType=document.getElementById('typeSelect');
+  if(lateForm&&lateType&&lateType.value==='concert'&&lateForm._submitFlow){
+    var late=lateForm._submitFlow;
+    if(!late.manual&&!submitArtistValue()&&currentSubmitEvent().name)fillSubmitConcertArtist();
+    else renderSubmitArtistHint();
+  }
 }
 function isSheetConcert(e){return e&&e.source==='sheet'&&e.type==='concert';}
 function isSheetBirthday(e){return e&&e.source==='sheet'&&e.type==='birthday';}
@@ -3698,6 +3698,7 @@ function pageSubmit(){
     '<div><label class="label" for="submitDescription">簡短說明（可選）</label><input class="field" id="submitDescription" name="description" placeholder="預設同物資名稱" /></div>'+
     '<div><label class="label" for="submitQuota">物資數量 / 配額 *</label><input class="field" id="submitQuota" name="quota" required placeholder="例如：500 份（每場 250）" /></div>'+
     paidFieldsHtml()+
+    '<div><label class="label" for="typeSelect">應援類型 *</label><select class="field" name="type" id="typeSelect">'+Object.keys(SUPPORT_TYPE_LABELS).map(function(k){return '<option value="'+k+'">'+SUPPORT_TYPE_LABELS[k]+'</option>';}).join('')+'</select></div>'+
     '<div><label class="label" for="eventFilter">活動名稱 *</label><div class="mode-toggle"><button type="button" class="on" data-emode="select">選擇現有活動</button><span class="sep">|</span><button type="button" data-emode="new">自行添加新活動</button></div>'+
     '<div class="combo" id="eventCombo"><input type="hidden" name="eventName" id="eventSelect" value="" />'+
     '<div class="combo-row"><input class="field combo-input" id="eventFilter" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="eventComboList" placeholder="搜尋活動名稱、歌手或場地" autocomplete="off" required />'+
@@ -3713,8 +3714,8 @@ function pageSubmit(){
     '<button type="button" class="combo-caret" id="artistComboCaret" data-combo-toggle="artist" tabindex="-1" aria-label="顯示歌手列表">▾</button></div>'+
     '<ul class="combo-list hidden" id="artistComboList" role="listbox"></ul></div>'+
     '<p class="combo-picked muted hidden" id="artistComboPicked"></p>'+
-    '<input class="field hidden" name="newArtist" id="artistNew" placeholder="歌手／團體名稱" aria-label="歌手／團體名稱" /></div>'+
-    '<div><label class="label" for="typeSelect">應援類型 *</label><select class="field" name="type" id="typeSelect">'+Object.keys(SUPPORT_TYPE_LABELS).map(function(k){return '<option value="'+k+'">'+SUPPORT_TYPE_LABELS[k]+'</option>';}).join('')+'</select></div>'+
+    '<input class="field hidden" name="newArtist" id="artistNew" placeholder="歌手／團體名稱" aria-label="歌手／團體名稱" />'+
+    '<p class="combo-picked muted hidden" id="submitArtistHint" aria-live="polite"></p></div>'+
     '<div><label class="label" id="regionLabel" for="regionSelect">表演場地 *</label><select class="field" name="region" id="regionSelect" required><option value="" disabled selected>請選擇場地</option>'+HK_VENUES.map(function(r){return '<option value="'+r+'">'+r+'</option>';}).join('')+'</select>'+
     '<div id="regionOtherWrap" class="hidden" style="margin-top:.6rem"><label class="label" for="regionOther" id="regionOtherLabel">請註明場地／地區 *</label><input class="field" id="regionOther" name="regionOther" placeholder="請輸入場地或地區名稱" autocomplete="off" /><p class="muted" style="font-size:.75rem;margin:.35rem 0 0">例如：屯門大會堂、高山劇場、網上直播場地</p></div></div>'+
     '<div><label class="label" for="submitLocation">派發位置 *</label><input class="field" id="submitLocation" name="location" required placeholder="例如：紅館地下 A 入口旁" />'+
@@ -4363,7 +4364,7 @@ function afterRender(path){
   if(path===''||path==='home'){var el=document.getElementById('bannerCarousel');if(el){var banners=carouselSlides();updateBannerDom(el);startBannerTimer(banners.length);}}
   else if(bannerTimer){clearInterval(bannerTimer);bannerTimer=null;}
   if(path==='submit'&&submitDraftPending){var sdp=submitDraftPending;submitDraftPending=null;restoreSubmitDraft(sdp);}
-  if(path==='submit'){comboUi.event={open:false,hi:-1,names:[]};comboUi.artist={open:false,hi:-1,names:[]};renderSubmitCalendar();renderLocPhotoPreviews();syncComboClear('event');syncComboClear('artist');syncComboValidity('event');syncComboValidity('artist');syncRegionOther();}
+  if(path==='submit'){renderSubmitArtistHint();comboUi.event={open:false,hi:-1,names:[]};comboUi.artist={open:false,hi:-1,names:[]};renderSubmitCalendar();renderLocPhotoPreviews();syncComboClear('event');syncComboClear('artist');syncComboValidity('event');syncComboValidity('artist');syncRegionOther();}
 }
 function canonicalizePath(path){
   if(path==='guide'||path==='seat'||!ROUTES[path]){
@@ -4499,6 +4500,7 @@ function captureSubmitDraft(){
   d.itemPhotos=submitItemPhotos.slice();
   d.calCursor=submitCalCursor;
   d.photoMsg=submitPhotoMsg;
+  if(form._submitFlow)d.artistFlow=JSON.parse(JSON.stringify(form._submitFlow));
   return d;
 }
 function restoreSubmitDraft(d){
@@ -4536,6 +4538,8 @@ function restoreSubmitDraft(d){
     }
     el.value=d.values[id];
   });
+  if(d.artistFlow)document.getElementById('submitForm')._submitFlow=JSON.parse(JSON.stringify(d.artistFlow));
+  renderSubmitArtistHint();
   syncRegionOther();
   if(d.values.regionOther!=null&&document.getElementById('regionOther')&&document.getElementById('regionSelect').value==='其他')document.getElementById('regionOther').value=d.values.regionOther;
   renderSubmitCalendar();
@@ -4651,7 +4655,7 @@ document.addEventListener('click',function(e){
   if(filterArtistPick){e.preventDefault();setFilterArtist(filterArtistPick.getAttribute('data-filter-artist-pick')||'');return;}
   if(e.target.closest('#filterArtistClear')){e.preventDefault();setFilterArtist('all');var fai=document.getElementById('filterArtistInput');if(fai)fai.focus();return;}
   var comboPick=e.target.closest('[data-combo-pick]');
-  if(comboPick){e.preventDefault();setComboValue(comboPick.getAttribute('data-combo-pick'),comboPick.getAttribute('data-combo-value')||'');return;}
+  if(comboPick){e.preventDefault();setComboValue(comboPick.getAttribute('data-combo-pick'),comboPick.getAttribute('data-combo-value')||'');if(comboPick.getAttribute('data-combo-pick')==='artist')markSubmitArtistManual();return;}
   var comboClear=e.target.closest('[data-combo-clear]');
   if(comboClear){e.preventDefault();clearCombo(comboClear.getAttribute('data-combo-clear'));return;}
   var comboToggle=e.target.closest('[data-combo-toggle]');
@@ -4827,7 +4831,13 @@ document.addEventListener('click',function(e){
   if(t.dataset.delEvent){if(confirm('刪除此活動？'))deleteEvent(t.dataset.delEvent);return;}
   if(t.id==='eventCancel'){var eform=document.getElementById('eventForm');eform.reset();eform.id.value='';document.getElementById('eventFormTitle').textContent='新增活動';t.classList.add('hidden');return;}
   if(t.dataset.emode){setEventSelectMode(t.dataset.emode==='new'?'new':'select');return;}
-  if(t.dataset.amode){if(t.dataset.amode==='new')setArtistNewMode();else setArtistSelectMode();return;}
+  if(t.dataset.amode){
+    var beforeArtist=submitArtistSnapshot();
+    if(t.dataset.amode==='new')setArtistNewMode();else setArtistSelectMode();
+    restoreSubmitArtistHiddenValues(beforeArtist);
+    markSubmitArtistManual();
+    return;
+  }
 });
 function comboEls(kind){
   if(kind==='event')return{wrap:document.getElementById('eventCombo'),input:document.getElementById('eventFilter'),hidden:document.getElementById('eventSelect'),list:document.getElementById('eventComboList'),clear:document.getElementById('eventComboClear'),neu:document.getElementById('eventNew')};
@@ -4953,6 +4963,7 @@ function setComboValue(kind,value,opts){
   syncComboValidity(kind);
   if(!opts.keepOpen)closeCombo(kind);
   if(kind==='event'&&value&&!opts.skipDefaults&&value!==prev)applyEventDefaults();
+  if(kind==='event')syncSubmitEventArtist();
 }
 function clearCombo(kind){
   var el=comboEls(kind);
@@ -4961,6 +4972,8 @@ function clearCombo(kind){
   syncComboClear(kind);
   syncComboValidity(kind);
   openCombo(kind,{full:true});
+  if(kind==='event')syncSubmitEventArtist();
+  if(kind==='artist')markSubmitArtistManual();
 }
 function applyComboInput(kind){
   var el=comboEls(kind);
@@ -4974,6 +4987,8 @@ function applyComboInput(kind){
   openCombo(kind);
   var next=el.hidden?String(el.hidden.value||''):'';
   if(kind==='event'&&next&&next!==prev)applyEventDefaults();
+  if(kind==='event')syncSubmitEventArtist();
+  if(kind==='artist')markSubmitArtistManual();
 }
 function commitComboOnBlur(kind){
   var el=comboEls(kind);
@@ -4985,6 +5000,7 @@ function commitComboOnBlur(kind){
   else if(raw&&names.length===1)setComboValue(kind,names[0]);
   else if(!raw){if(el.hidden)el.hidden.value='';syncComboClear(kind);syncComboValidity(kind);closeCombo(kind);}
   else{if(el.hidden)el.hidden.value='';el.input.value='';syncComboClear(kind);syncComboValidity(kind);closeCombo(kind);}
+  if(kind==='event')syncSubmitEventArtist();
 }
 function setEventSelectMode(mode){
   document.querySelectorAll('[data-emode]').forEach(function(b){b.classList.toggle('on',b.getAttribute('data-emode')===mode);});
@@ -5002,7 +5018,316 @@ function setEventSelectMode(mode){
   }else{
     syncComboClear('event');syncComboValidity('event');
   }
+  syncSubmitEventArtist();
 }
+
+function submitFlow(){
+  var f=document.getElementById('submitForm');
+  if(!f)return null;
+  if(!f._submitFlow){
+    var t=document.getElementById('typeSelect');
+    f._submitFlow={type:t?t.value:'concert',auto:'',manual:false,manualEvent:'',eventKey:'',saved:{},regions:{}};
+  }
+  return f._submitFlow;
+}
+function submitEl(id){return document.getElementById(id);}
+function submitArtistIsNew(){var a=submitEl('artistNew');return !!(a&&!a.classList.contains('hidden'));}
+function submitArtistValue(){
+  var a=submitEl(submitArtistIsNew()?'artistNew':'artistSelect');
+  return a?String(a.value||'').trim():'';
+}
+function currentSubmitEvent(){
+  var en=submitEl('eventNew');
+  var isNew=!!(en&&!en.classList.contains('hidden'));
+  var el=submitEl(isNew?'eventNew':'eventSelect');
+  var name=el?String(el.value||'').trim():'';
+  return {isNew:isNew,name:name,key:(isNew?'new:':'select:')+name};
+}
+function submitMatchNorm(v){
+  var s=String(v||'');
+  if(s.normalize)s=s.normalize('NFKC');
+  return s.toLowerCase().replace(/\s+/g,' ').trim();
+}
+function submitWordChar(c){return !!c&&/[a-z0-9\u00c0-\u024f]/.test(c);}
+function submitFindMatches(text,term){
+  var out=[],from=0,i;
+  text=submitMatchNorm(text);term=submitMatchNorm(term);
+  if(!text||!term)return out;
+  while((i=text.indexOf(term,from))>=0){
+    var end=i+term.length;
+    var leftBad=submitWordChar(term.charAt(0))&&submitWordChar(text.charAt(i-1));
+    var rightBad=submitWordChar(term.charAt(term.length-1))&&submitWordChar(text.charAt(end));
+    if(!leftBad&&!rightBad)out.push({start:i,end:end});
+    from=i+1;
+  }
+  return out;
+}
+function submitUnique(list){
+  var out=[],seen=Object.create(null);
+  list.forEach(function(v){
+    v=String(v||'').trim();
+    var k=submitMatchNorm(v);
+    if(v&&!seen[k]){seen[k]=1;out.push(v);}
+  });
+  return out;
+}
+function submitEventArtists(name){
+  var key=submitMatchNorm(name);
+  if(!key)return {found:false,artists:[]};
+  var artists=submitUnique((data.events||[]).filter(function(e){return e&&submitMatchNorm(e.title)===key;}).map(function(e){return e.artist;}));
+  if(!artists.length){
+    artists=submitUnique((data.supports||[]).filter(function(s){
+      return s&&s.status==='approved'&&submitMatchNorm(s.eventName)===key;
+    }).map(function(s){return s.artist;}));
+  }
+  return {found:artists.length>0,artists:artists};
+}
+function identifySubmitConcertArtist(name){
+  name=String(name||'').trim();
+  if(!name)return {artist:'',status:'empty'};
+  var exact=submitEventArtists(name);
+  if(exact.artists.length===1)return {artist:exact.artists[0],status:'found'};
+  if(exact.artists.length>1)return {artist:'',status:'ambiguous'};
+
+  var candidates=(data.artists||[]).slice();
+  (data.events||[]).forEach(function(e){if(e&&e.artist)candidates.push(e.artist);});
+  (data.supports||[]).forEach(function(s){if(s&&s.status==='approved'&&s.artist)candidates.push(s.artist);});
+  candidates=submitUnique(candidates);
+
+  var matches=[];
+  candidates.forEach(function(a){
+    var terms=[a];
+    var alias=String(a).match(/^(.+?)\s*[（(](.+?)[）)]\s*$/);
+    if(alias){
+      terms.push(alias[1]);
+      if(!/多組藝人|交響音樂會/.test(alias[2]))terms.push(alias[2]);
+    }
+    terms.forEach(function(term){
+      if(submitMatchNorm(term).length<2)return;
+      submitFindMatches(name,term).forEach(function(m){matches.push({artist:a,start:m.start,end:m.end});});
+    });
+  });
+  matches=matches.filter(function(m){
+    return !matches.some(function(o){
+      return o!==m&&o.start<=m.start&&o.end>=m.end&&(o.end-o.start)>(m.end-m.start);
+    });
+  });
+  var found=submitUnique(matches.map(function(m){return m.artist;}));
+  if(found.length===1)return {artist:found[0],status:'found'};
+  if(found.length>1){
+    var wanted=found.map(submitMatchNorm).sort().join('|');
+    var combined=candidates.filter(function(a){
+      var parts=submitUnique(String(a).split(/[、,，]/)).map(submitMatchNorm);
+      return parts.length>1&&parts.sort().join('|')===wanted;
+    });
+    if(combined.length===1)return {artist:combined[0],status:'found'};
+    return {artist:'',status:'ambiguous'};
+  }
+
+  var contained=[];
+  (data.events||[]).forEach(function(e){
+    if(!e||e.type!=='concert'||!e.title||!e.artist)return;
+    if(submitMatchNorm(e.title).length>=6&&submitFindMatches(name,e.title).length)contained.push(e.artist);
+  });
+  contained=submitUnique(contained);
+  if(contained.length===1)return {artist:contained[0],status:'found'};
+  if(contained.length>1)return {artist:'',status:'ambiguous'};
+  return {artist:'',status:'none'};
+}
+function submitArtistSnapshot(){
+  var st=submitFlow();
+  function v(id){var el=submitEl(id);return el?el.value:'';}
+  return {
+    isNew:submitArtistIsNew(),
+    select:v('artistSelect'),filter:v('artistFilter'),neu:v('artistNew'),
+    auto:st?st.auto:'',manual:st?st.manual:false,manualEvent:st?st.manualEvent:'',
+    eventKey:currentSubmitEvent().key
+  };
+}
+function showSubmitArtistMode(isNew){
+  var combo=submitEl('artistCombo'),sel=submitEl('artistSelect'),neu=submitEl('artistNew'),filter=submitEl('artistFilter');
+  if(!combo||!neu)return;
+  document.querySelectorAll('[data-amode]').forEach(function(b){b.classList.toggle('on',b.getAttribute('data-amode')===(isNew?'new':'select'));});
+  combo.classList.toggle('hidden',!!isNew);
+  neu.classList.toggle('hidden',!isNew);
+  neu.required=!!isNew;
+  if(sel)sel.required=false;
+  if(isNew&&filter){filter.removeAttribute('required');filter.setCustomValidity('');}
+  closeCombo('artist');
+  syncComboClear('artist');syncComboValidity('artist');
+}
+function restoreSubmitArtistHiddenValues(before){
+  if(!before)return;
+  submitEl('artistSelect').value=before.select;
+  submitEl('artistFilter').value=before.filter;
+  submitEl('artistNew').value=before.neu;
+  syncComboClear('artist');syncComboValidity('artist');
+}
+function restoreSubmitArtistSnapshot(snap){
+  restoreSubmitArtistHiddenValues(snap);
+  var st=submitFlow();
+  st.auto=snap.auto||'';st.manual=!!snap.manual;st.manualEvent=snap.manualEvent||'';
+  showSubmitArtistMode(!!snap.isNew);
+}
+function setSubmitArtistAuto(artist,isNew){
+  var st=submitFlow();
+  if(isNew){
+    submitEl('artistNew').value=artist;
+    showSubmitArtistMode(true);
+  }else{
+    showSubmitArtistMode(false);
+    setComboValue('artist',artist,{skipDefaults:true});
+  }
+  st.auto=artist;
+  st.manual=false;
+  st.manualEvent='';
+}
+function clearSubmitArtistAuto(){
+  var st=submitFlow();
+  if(!st||!st.auto)return;
+  if(submitArtistIsNew()){
+    if(submitEl('artistNew').value===st.auto)submitEl('artistNew').value='';
+  }else if(submitEl('artistSelect').value===st.auto){
+    submitEl('artistSelect').value='';
+    submitEl('artistFilter').value='';
+  }
+  st.auto='';
+  syncComboClear('artist');syncComboValidity('artist');
+}
+function markSubmitArtistManual(){
+  var st=submitFlow();
+  if(!st)return;
+  st.manual=true;
+  st.manualEvent=currentSubmitEvent().key;
+  st.auto='';
+  renderSubmitArtistHint();
+}
+function fillSubmitConcertArtist(){
+  var st=submitFlow();
+  if(!st)return;
+  var ev=currentSubmitEvent();
+  var result=identifySubmitConcertArtist(ev.name);
+  if(result.artist){
+    setSubmitArtistAuto(result.artist,(data.artists||[]).indexOf(result.artist)<0);
+  }else{
+    clearSubmitArtistAuto();
+    if(!st.manual&&!submitArtistValue())showSubmitArtistMode(false);
+  }
+  st.eventKey=ev.key;
+  renderSubmitArtistHint();
+}
+function syncSubmitEventArtist(){
+  var st=submitFlow(),typ=submitEl('typeSelect');
+  if(!st||!typ)return;
+  var ev=currentSubmitEvent();
+  if(st.eventKey===ev.key){renderSubmitArtistHint();return;}
+  st.eventKey=ev.key;
+  if(typ.value==='concert'){
+    if(st.manual){
+      var result=identifySubmitConcertArtist(ev.name);
+      if(result.artist)setSubmitArtistAuto(result.artist,(data.artists||[]).indexOf(result.artist)<0);
+      renderSubmitArtistHint();
+      return;
+    }
+    fillSubmitConcertArtist();
+    return;
+  }
+  if(!st.manual){
+    var found=ev.name?submitEventArtists(ev.name):{artists:[]};
+    if(!ev.isNew&&found.artists.length===1)setSubmitArtistAuto(found.artists[0],submitArtistIsNew());
+    else clearSubmitArtistAuto();
+  }
+  renderSubmitArtistHint();
+}
+function onSubmitTypeChange(type){
+  var st=submitFlow();
+  if(!st){syncRegionOptions(type);return;}
+  var prev=st.type;
+  var region=submitEl('regionSelect'),other=submitEl('regionOther');
+  var prevGroup=prev==='concert'?'concert':'other';
+  var nextGroup=type==='concert'?'concert':'other';
+  if(region&&prevGroup!==nextGroup)st.regions[prevGroup]={value:region.value,other:other?other.value:''};
+  syncRegionOptions(type);
+  if(region&&prevGroup!==nextGroup&&!region.value&&st.regions[nextGroup]){
+    var savedRegion=st.regions[nextGroup];
+    if([].some.call(region.options,function(o){return o.value===savedRegion.value;})){
+      region.value=savedRegion.value;
+      syncRegionOther();
+      if(other&&savedRegion.value==='其他')other.value=savedRegion.other||'';
+    }
+  }
+  if(prev===type){renderSubmitArtistHint();return;}
+  var before=submitArtistSnapshot();
+  var visible=submitArtistValue();
+  st.saved[prev]=before;
+  st.type=type;
+  var ev=currentSubmitEvent();
+  var saved=st.saved[type];
+
+  if(type==='birthday'||type==='outdoor'){
+    if(saved&&saved.manual&&saved.eventKey===ev.key){
+      restoreSubmitArtistSnapshot(saved);
+    }else{
+      submitEl('artistNew').value=visible;
+      showSubmitArtistMode(true);
+      if(visible){
+        if(before.auto&&before.auto===visible)st.auto=visible;
+        else{st.manual=true;st.manualEvent=ev.key;st.auto='';}
+      }else{
+        st.auto='';
+      }
+    }
+  }else if(type==='concert'){
+    if(saved&&saved.manual&&saved.eventKey===ev.key){
+      restoreSubmitArtistSnapshot(saved);
+    }else{
+      var result=identifySubmitConcertArtist(ev.name);
+      if(result.artist){
+        setSubmitArtistAuto(result.artist,(data.artists||[]).indexOf(result.artist)<0);
+      }else{
+        if(before.auto)clearSubmitArtistAuto();
+        if(!submitArtistValue())showSubmitArtistMode(false);
+      }
+    }
+  }
+  st.eventKey=ev.key;
+  renderSubmitArtistHint();
+}
+function renderSubmitArtistHint(){
+  var hint=submitEl('submitArtistHint'),typ=submitEl('typeSelect');
+  if(!hint||!typ)return;
+  var st=submitFlow();
+  var isNew=submitArtistIsNew();
+  var label=document.querySelector('#submitForm label[for="artistFilter"],#submitForm label[for="artistNew"]');
+  if(label)label.setAttribute('for',isNew?'artistNew':'artistFilter');
+  var text='';
+  if(typ.value==='birthday'||typ.value==='outdoor'){
+    text=isNew?'可直接輸入歌手／團體名稱；已有的歌手／團體亦可按「選擇列表」選擇。':'列表沒有的歌手／團體，可按「新增歌手／團體」輸入。';
+  }else if(typ.value==='concert'){
+    var ev=currentSubmitEvent();
+    if(ev.name){
+      var result=identifySubmitConcertArtist(ev.name);
+      if(st&&st.manual)text='可自行選擇或新增歌手／團體。';
+      else if(result.artist&&submitArtistValue()===result.artist)text='已根據活動名稱自動識別：'+result.artist+'。如不正確，可自行更改。';
+      else if(result.status==='ambiguous')text='活動名稱涉及多位歌手／團體，未能自動確定，請從列表選擇或新增歌手／團體。';
+      else if(!result.artist)text='未能自動識別歌手／團體，請從列表選擇或新增歌手／團體。';
+    }else text='選擇或輸入活動名稱後，會嘗試自動識別歌手／團體。';
+  }
+  hint.textContent=text;
+  hint.classList.toggle('hidden',!text);
+}
+document.addEventListener('input',function(e){
+  if(!e.target)return;
+  if(e.target.id==='eventNew'){
+    if(!e.isComposing)syncSubmitEventArtist();
+  }else if(e.target.id==='artistNew'){
+    markSubmitArtistManual();
+  }
+});
+document.addEventListener('compositionend',function(e){
+  if(e.target&&e.target.id==='eventNew')syncSubmitEventArtist();
+});
+
 function setArtistNewMode(){
   document.querySelectorAll('[data-amode]').forEach(function(b){b.classList.toggle('on',b.getAttribute('data-amode')==='new');});
   var artistCombo=document.getElementById('artistCombo'),artistSel=document.getElementById('artistSelect'),artistNew=document.getElementById('artistNew'),artistFilter=document.getElementById('artistFilter');
@@ -5047,7 +5372,7 @@ document.addEventListener('change',function(e){
   var f=e.target.getAttribute('data-filter');
   if(f){applyLiveFilter(e.target);return;}
   if(e.target.id==='eventSelect'){applyEventDefaults();return;}
-  if(e.target.id==='typeSelect')syncRegionOptions(e.target.value);
+  if(e.target.id==='typeSelect'){onSubmitTypeChange(e.target.value);return;}
   if(e.target.id==='regionSelect')syncRegionOther();
   if(e.target.getAttribute&&e.target.getAttribute('data-fee-kind')){submitFeeKind=e.target.getAttribute('data-fee-kind')==='paid'?'paid':'free';syncFeeChoice();return;}
   if(e.target.id==='submitLocPhotos'||e.target.id==='submitItemPhotos'){handlePhotoPick(e.target.id==='submitItemPhotos'?'item':'location',e.target.files);e.target.value='';}
@@ -5172,7 +5497,7 @@ document.addEventListener('keydown',function(e){
       e.preventDefault();
       var name=st.hi>=0?st.names[st.hi]:'';
       if(!name&&st.names.length===1)name=st.names[0];
-      if(name)setComboValue(kind,name);
+      if(name){setComboValue(kind,name);if(kind==='artist')markSubmitArtistManual();}
     }
   }else if(e.key==='Escape'){
     e.preventDefault();
