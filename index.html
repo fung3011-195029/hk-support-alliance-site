@@ -116,6 +116,8 @@ code{color:#f9a8d4;font-size:.85em}
 .banner-nav{position:absolute;top:50%;transform:translateY(-50%);z-index:20;width:2.25rem;height:2.25rem;border-radius:999px;border:0;background:rgba(0,0,0,.4);color:#fff;cursor:pointer}
 .banner-nav.prev{left:.5rem}.banner-nav.next{right:.5rem}
 .banner-dots{position:absolute;bottom:.75rem;left:0;right:0;z-index:20;display:flex;justify-content:center;gap:.5rem}
+/* self-check 2026-12-29: keep mobile carousel dots below the artwork so they do not cover printed text */
+@media(max-width:767px){#bannerCarousel .banner-wrap{padding-bottom:1.7rem}#bannerCarousel .banner-dots{bottom:-.15rem}}
 .banner-dots button{position:relative;width:2rem;height:2rem;border-radius:999px;border:0;background:transparent;cursor:pointer;padding:0}
 .banner-dots button::after{content:"";position:absolute;left:50%;top:50%;width:.65rem;height:.65rem;border-radius:999px;background:rgba(255,255,255,.4);transform:translate(-50%,-50%)}
 .banner-dots button.on::after{background:#fff;transform:translate(-50%,-50%) scale(1.15)}
