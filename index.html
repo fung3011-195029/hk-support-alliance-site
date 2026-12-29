@@ -2817,6 +2817,7 @@ function adminSupportCardHtml(s,opts){
     (s.status==='pending'?'<button type="button" class="btn-success" data-approve="'+esc(s.id)+'">核准</button><button type="button" class="btn-secondary" data-edit-approve="'+esc(s.id)+'">✏️ 編輯並核准</button><button type="button" class="btn-danger" data-reject="'+esc(s.id)+'">拒絕</button>':'')+
     (s.status!=='pending'?'<button type="button" class="btn-secondary btn-sm" data-edit-support="'+esc(s.id)+'">編輯</button>':'')+
     '<button type="button" class="btn-secondary btn-sm" data-duplicate-support="'+esc(s.id)+'">📄 複製</button>'+
+    '<button type="button" class="btn-danger btn-sm" data-del-support="'+esc(s.id)+'">刪除</button>'+
     '</div></div>'+
     '<p style="margin:0;font-size:.875rem">'+esc(s.location||'')+'</p>'+locationPhotosHtml(s)+
     (s.organizerIg||s.postUrl?'<p style="margin:0;font-size:.75rem;color:rgba(243,232,255,.8)">公開 IG '+esc(s.organizerIg||'未提供')+(s.postUrl?' · <a href="'+esc(s.postUrl)+'" target="_blank" rel="noreferrer" style="text-decoration:underline">貼文連結</a>':'')+'</p>':'')+
@@ -4215,7 +4216,7 @@ function pageAdmin(){
   if(adminTab==='pending'){
     body=adminSupportFormHtml()+(pending.length===0?'<p class="card muted" style="font-size:.875rem">目前沒有待審批投稿。</p>':adminBulkBarHtml('pending')+pending.map(function(s){return adminSupportCardHtml(s,{pending:true});}).join(''));
   }else if(adminTab==='supports'){
-    body='<p class="muted" style="font-size:.875rem">管理已核准、待審及已拒絕應援：可勾選後批量核准、設為已結束或刪除，亦可複製建立新場次。</p>'+
+    body='<p class="muted" style="font-size:.875rem">管理已核准、待審及已拒絕應援：每張卡都可以撳「刪除」，刪除前會再確認一次。亦可勾選後批量核准、設為已結束或刪除，或者複製建立新場次。</p>'+
       adminSupportFormHtml()+adminBulkBarHtml('supports')+(managed.length?managed.map(function(s){return adminSupportCardHtml(s,{});}).join(''):'<p class="card muted" style="font-size:.875rem">尚未有應援活動。</p>');
   }else if(adminTab==='banners'){
     body='<form class="card form-grid" id="bannerForm"><h3 class="md-span-2" style="margin:0" id="bannerFormTitle">新增 Banner</h3><input type="hidden" name="id" value="" />'+
@@ -6075,6 +6076,425 @@ window.addEventListener('pageshow',function(){idolPullIfNeeded();});
     setTimeout(idolPullIfNeeded,1200);
   }
 })();
+
+/* ===== JC-32 admin delete + submitter edit of approved supports ===== */
+var adminDeleteAsk=null;
+function adminDeleteDialogHtml(){
+  if(!adminDeleteAsk)return '';
+  var s=(data.supports||[]).find(function(x){return x.id===adminDeleteAsk;});
+  if(!s)return '';
+  return '<div class="jc32-del-backdrop" data-action="admin-del-cancel" style="position:fixed;inset:0;background:rgba(8,4,20,.72);z-index:120;display:flex;align-items:center;justify-content:center;padding:1rem">'+
+    '<div class="card space-y" role="dialog" aria-modal="true" aria-labelledby="jc32DelTitle" data-jc32-dialog="1" style="max-width:26rem;width:100%;border:1px solid rgba(251,113,133,.45)" onclick="event.stopPropagation()">'+
+    '<h2 id="jc32DelTitle" style="margin:0;font-size:1.1rem">確定刪除呢單應援？</h2>'+
+    '<p style="margin:0;font-weight:600">'+esc(s.name)+'</p>'+
+    '<p class="muted" style="margin:0;font-size:.85rem">'+esc(SUPPORT_TYPE_LABELS[s.type]||s.type)+' · '+esc(s.artist||'')+' · '+esc(STATUS_LABELS[s.status]||s.status)+'</p>'+
+    '<p style="margin:0;font-size:.9rem">刪除後無法復原。如果呢單已經公開，公開頁面亦會一併移除。</p>'+
+    '<div class="row" style="justify-content:flex-end">'+
+    '<button type="button" class="btn-secondary" data-action="admin-del-cancel">取消</button>'+
+    '<button type="button" class="btn-danger" data-action="admin-del-confirm" data-id="'+esc(s.id)+'">確認刪除</button>'+
+    '</div></div></div>';
+}
+function adminAskDeleteSupport(id){
+  if(!isAdminUser()){showAppToast('只有管理員可以刪除應援');return;}
+  adminDeleteAsk=id;
+  render({keepScroll:true});
+}
+function adminConfirmDeleteSupport(id){
+  if(!isAdminUser()){showAppToast('只有管理員可以刪除應援');adminDeleteAsk=null;render({keepScroll:true});return;}
+  ensureCloud().then(function(){
+    return sb.from('supports').delete().eq('id',id).select('id');
+  }).then(function(res){
+    if(res.error)throw res.error;
+    if(!res.data||!res.data.length)throw new Error('未能刪除，請確認你係用管理員帳戶登入。');
+    adminDeleteAsk=null;
+    return refreshCloudData();
+  }).then(function(){
+    refreshCatalog();render({keepScroll:true});showAppToast('已刪除呢單應援');
+  }).catch(function(err){showAppToast(cloudErrorMessage(err));});
+}
+
+var adminEditRequests=null, adminEditRequestsLoading=false, adminEditRequestsError='';
+function loadAdminEditRequests(){
+  if(adminEditRequestsLoading||!isAdminUser())return;
+  adminEditRequestsLoading=true;
+  ensureCloud().then(function(){return sb.rpc('admin_list_support_edits');}).then(function(res){
+    adminEditRequestsLoading=false;
+    if(res.error){adminEditRequests=[];adminEditRequestsError='';return;}
+    var d=res.data||{};
+    adminEditRequests=d.ok&&Array.isArray(d.items)?d.items:[];
+    adminEditRequestsError='';
+    if(route()==='admin')render({keepScroll:true});
+  }).catch(function(){adminEditRequestsLoading=false;adminEditRequests=[];});
+}
+var JC32_FIELD_LABELS={name:'物資名稱',description:'簡短說明',quota:'物資數量／配額',event_name:'活動名稱',artist:'應援歌手／團體',type:'應援類型',region:'表演場地／地區',location:'派發位置',dates:'活動日期',organizer_ig:'發起者／歌迷會 IG',contact_ig:'主辦方聯絡 IG',post_url:'應援貼文連結',details:'詳細說明與領取指引',is_paid:'應援性質',fee_note:'收費金額或說明',location_photos:'派發位置相片',item_photos:'應援物實物照'};
+function jc32ShowVal(key,v){
+  if(key==='type')return SUPPORT_TYPE_LABELS[v]||v||'—';
+  if(key==='is_paid')return v?'收費應援':'免費應援';
+  if(key==='dates')return (Array.isArray(v)?v:[]).join('、')||'—';
+  if(key==='location_photos'||key==='item_photos')return (Array.isArray(v)?v.length:0)+' 張';
+  v=v==null?'':String(v);
+  return v.trim()?v:'—';
+}
+function jc32ChangedKeys(cur,prop){
+  var keys=Object.keys(JC32_FIELD_LABELS),out=[];
+  cur=cur||{};prop=prop||{};
+  keys.forEach(function(k){
+    var a=cur[k],b=prop[k];
+    if(k==='dates'){
+      if(JSON.stringify(jc32NormDates(a))!==JSON.stringify(jc32NormDates(b)))out.push(k);
+    }else if(k==='location_photos'||k==='item_photos'){
+      if(jc32PhotoKey(a)!==jc32PhotoKey(b))out.push(k);
+    }else if(k==='is_paid'){
+      if(!!a!==!!b)out.push(k);
+    }else if(String(a==null?'':a).trim()!==String(b==null?'':b).trim())out.push(k);
+  });
+  return out;
+}
+function adminEditRequestsHtml(){
+  if(!isAdminUser())return '';
+  if(adminEditRequests===null&&!adminEditRequestsLoading)setTimeout(loadAdminEditRequests,0);
+  var items=adminEditRequests||[];
+  if(!items.length)return '';
+  return '<section class="space-y" id="adminEditRequests"><h2 style="margin:.4rem 0 0;font-size:1.05rem">投稿者修改待審批（'+items.length+'）</h2>'+
+    '<p class="muted" style="margin:0;font-size:.8rem">投稿者改咗已批准應援入面、數目同派發位置以外嘅資料。核准之前，公開頁面繼續顯示原本已批准嘅版本。</p>'+
+    items.map(function(it){
+      var changed=jc32ChangedKeys(it.current,it.proposed);
+      return '<div class="card space-y" data-edit-request="'+esc(it.support_id)+'">'+
+        '<p style="margin:0;font-weight:600">'+esc((it.current&&it.current.name)||it.name||'')+'</p>'+
+        '<p class="muted" style="margin:0;font-size:.75rem">修改提交：'+esc(fmtDateTime(it.updated_at)||'')+' · 編號 '+esc(it.support_id)+'</p>'+
+        '<div style="overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:.82rem"><thead><tr><th style="text-align:left;padding:.3rem">項目</th><th style="text-align:left;padding:.3rem">而家公開</th><th style="text-align:left;padding:.3rem">投稿者想改成</th></tr></thead><tbody>'+
+        changed.map(function(k){return '<tr><td style="padding:.3rem;vertical-align:top">'+esc(JC32_FIELD_LABELS[k])+'</td><td style="padding:.3rem;vertical-align:top">'+esc(jc32ShowVal(k,it.current&&it.current[k]))+'</td><td style="padding:.3rem;vertical-align:top;color:#fde68a">'+esc(jc32ShowVal(k,it.proposed&&it.proposed[k]))+'</td></tr>';}).join('')+
+        '</tbody></table></div>'+
+        '<div class="row admin-card-actions"><button type="button" class="btn-success btn-sm" data-action="admin-edit-approve" data-id="'+esc(it.support_id)+'">核准修改</button>'+
+        '<button type="button" class="btn-danger btn-sm" data-action="admin-edit-reject" data-id="'+esc(it.support_id)+'">拒絕修改</button></div></div>';
+    }).join('')+'</section>';
+}
+function adminReviewSupportEdit(id,decision){
+  if(!isAdminUser()){showAppToast('只有管理員可以審批修改');return;}
+  var item=(adminEditRequests||[]).find(function(x){return x.support_id===id;});
+  if(decision==='reject'&&!confirm('拒絕呢次修改？公開頁面會維持原本已批准嘅內容。'))return;
+  if(decision==='approve'&&!confirm('核准呢次修改？核准後公開頁面會改用投稿者提交嘅新內容。'))return;
+  ensureCloud().then(function(){
+    if(decision!=='approve')return {location:[],item:[]};
+    return jc32UploadProposedPhotos(id,item&&item.proposed);
+  }).then(function(paths){
+    return sb.rpc('admin_review_support_edit',{p_support_id:id,p_decision:decision,p_location_paths:paths.location,p_item_paths:paths.item});
+  }).then(function(res){
+    if(res.error)throw res.error;
+    if(!res.data||!res.data.ok)throw new Error('未能審批呢次修改');
+    adminEditRequests=null;
+    return refreshCloudData();
+  }).then(function(){render({keepScroll:true});showAppToast(decision==='approve'?'已核准修改，公開頁面已更新':'已拒絕修改，公開頁面維持原本內容');})
+  .catch(function(err){showAppToast(cloudErrorMessage(err));});
+}
+function jc32UploadProposedPhotos(id,proposed){
+  proposed=proposed||{};
+  function one(kind,list){
+    list=Array.isArray(list)?list:[];
+    var jobs=list.map(function(p){
+      if(p&&p.data&&String(p.data).indexOf('data:image/')===0)return uploadOnePhoto(id,kind,p.data);
+      return Promise.resolve((p&&p.path)||'');
+    });
+    return Promise.all(jobs).then(function(paths){return paths.filter(Boolean);});
+  }
+  return Promise.all([one('location',proposed.location_photos),one('item',proposed.item_photos)]).then(function(parts){
+    return {location:parts[0],item:parts[1]};
+  });
+}
+
+var _pageAdminJc32=pageAdmin;
+pageAdmin=function(){
+  var html=_pageAdminJc32();
+  if(!isAdminUser())return html;
+  if(adminTab==='pending'||adminTab==='supports'){
+    var block=adminEditRequestsHtml();
+    if(block)html=html.replace('<div class="tabs" id="adminTabs">',block+'<div class="tabs" id="adminTabs">');
+  }
+  return html+adminDeleteDialogHtml();
+};
+
+function jc32NormText(v){return String(v==null?'':v).replace(/\s+/g,' ').trim();}
+function jc32PhotoKey(list){
+  return (list||[]).map(function(p){
+    if(!p)return '';
+    if(typeof p==='string')return p;
+    return p.path||p.data||'';
+  }).filter(Boolean).join('|');
+}
+function jc32NormDates(arr){
+  var out=[];
+  (Array.isArray(arr)?arr:[]).forEach(function(x){
+    x=String(x||'').trim();
+    if(/^\d{4}-\d{2}-\d{2}$/.test(x)&&out.indexOf(x)<0)out.push(x);
+  });
+  return out.sort();
+}
+function jc32PhotoPayload(list){
+  return (list||[]).map(function(p){
+    if(!p)return null;
+    if(typeof p==='string'){
+      if(p.indexOf('data:image/')===0)return {data:p};
+      if(/^uploads\//.test(p))return {path:p};
+      var known=lookupPhotoPath(p);
+      return known?{path:known}:null;
+    }
+    if(p.data&&String(p.data).indexOf('data:image/')===0&&!p.path)return {data:p.data};
+    if(p.path)return {path:p.path};
+    var known=lookupPhotoPath(p.url||'');
+    return known?{path:known}:null;
+  }).filter(Boolean);
+}
+function jc32SignManagePhotos(){
+  var d=submitterManage.data;
+  if(!d||d._jc32Signed||d._jc32Signing)return;
+  var paths=[];
+  function collect(list){
+    (list||[]).forEach(function(p){
+      var path=typeof p==='string'?p:(p&&p.path);
+      if(path&&/^uploads\//.test(path)&&paths.indexOf(path)<0)paths.push(path);
+    });
+  }
+  collect(d.location_photos);collect(d.item_photos);
+  if(d.pending_edit&&d.pending_edit.payload){
+    collect(d.pending_edit.payload.location_photos);
+    collect(d.pending_edit.payload.item_photos);
+  }
+  if(!paths.length){d._jc32Signed=true;return;}
+  d._jc32Signing=true;
+  ensureCloud().then(function(){return signPhotoUrls(paths);}).then(function(map){
+    function attach(list){
+      return (list||[]).map(function(p){
+        if(typeof p==='string')return {path:p,url:(map&&map[p])||photoPathToUrl[p]||''};
+        if(p&&p.path&&!p.url)p.url=(map&&map[p.path])||photoPathToUrl[p.path]||'';
+        return p;
+      });
+    }
+    d.location_photos=attach(d.location_photos);
+    d.item_photos=attach(d.item_photos);
+    if(d.pending_edit&&d.pending_edit.payload){
+      d.pending_edit.payload.location_photos=attach(d.pending_edit.payload.location_photos);
+      d.pending_edit.payload.item_photos=attach(d.pending_edit.payload.item_photos);
+    }
+    d._jc32Signed=true;d._jc32Signing=false;
+    if(submitterManage.draft&&submitterManage.draftFor===d.id){submitterManage.draft=null;submitterManage.draftFor='';}
+    if(route()==='manage')render({keepScroll:true});
+  }).catch(function(){d._jc32Signed=true;d._jc32Signing=false;});
+}
+function jc32EditSource(d){
+  if(d&&d.pending_edit&&d.pending_edit.payload)return d.pending_edit.payload;
+  return d||{};
+}
+function jc32EnsureDraft(){
+  var d=submitterManage.data;
+  if(!d)return null;
+  if(submitterManage.draftFor===d.id&&submitterManage.draft)return submitterManage.draft;
+  var src=jc32EditSource(d);
+  submitterManage.draftFor=d.id;
+  submitterManage.draft={
+    name:src.name||d.name||'',
+    description:src.description||'',
+    quota:src.quota!=null?src.quota:(d.quota||''),
+    event_name:src.event_name||'',
+    artist:src.artist||d.artist||'',
+    type:src.type||'concert',
+    region:src.region||'',
+    location:src.location!=null?src.location:(d.location||''),
+    dates:Array.isArray(src.dates)?src.dates.slice():[],
+    organizer_ig:src.organizer_ig||'',
+    contact_ig:src.contact_ig||'',
+    post_url:src.post_url||'',
+    details:src.details||'',
+    is_paid:!!src.is_paid,
+    fee_note:src.fee_note||'',
+    location_photos:Array.isArray(src.location_photos)?src.location_photos.slice():[],
+    item_photos:Array.isArray(src.item_photos)?src.item_photos.slice():[]
+  };
+  return submitterManage.draft;
+}
+function jc32ReadDraftFromForm(form){
+  var draft=jc32EnsureDraft();
+  if(!form||!draft)return draft;
+  var fd=new FormData(form);
+  ['name','description','quota','event_name','artist','type','region','location','organizer_ig','contact_ig','post_url','details','fee_note'].forEach(function(k){
+    if(fd.get(k)!=null)draft[k]=String(fd.get(k)||'');
+  });
+  draft.is_paid=String(fd.get('is_paid')||'')==='paid';
+  var dates=String(fd.get('dates')||'').split(/[,，、\s]+/).map(function(x){return x.trim();}).filter(Boolean);
+  draft.dates=dates;
+  return draft;
+}
+function jc32PhotoEditorHtml(kind,list){
+  list=list||[];
+  var label=kind==='item'?'應援物實物照':'派發位置相片';
+  return '<div><p class="label" style="margin:0 0 .35rem">'+label+'（可選，最多 3 張）</p>'+
+    '<div class="loc-previews">'+list.map(function(p,i){
+      var src=(p&& (p.url||p.data))||'';
+      return '<div class="loc-preview">'+(src?'<img src="'+esc(src)+'" alt="'+esc(label)+'" />':'<span class="muted">相片</span>')+
+        '<button type="button" class="btn-danger btn-sm" data-action="jc32-photo-del" data-kind="'+kind+'" data-idx="'+i+'">刪除</button></div>';
+    }).join('')+'</div>'+
+    (list.length<3?'<div class="file-pick-row" style="margin-top:.4rem"><input class="sr-only" id="jc32Photo_'+kind+'" type="file" accept="image/*" multiple data-jc32-photo="'+kind+'" /><label class="btn-secondary btn-sm" for="jc32Photo_'+kind+'">加入相片</label></div>':'')+
+    '<p class="muted" style="font-size:.75rem;margin:.35rem 0 0">更改相片屬於其他資料，儲存後要等管理員再審批。</p></div>';
+}
+function jc32ManageEditFormHtml(d){
+  var draft=jc32EnsureDraft();
+  var venues=HK_VENUES.concat(HK_REGIONS).filter(function(v,i,a){return a.indexOf(v)===i;});
+  if(draft.region&&venues.indexOf(draft.region)<0)venues=venues.concat([draft.region]);
+  var pending=d.pending_edit&&d.pending_edit.payload;
+  return (pending?'<div class="alert-ok" id="jc32PendingNote">你有一份修改正在等管理員審批。公開頁面仍然顯示原本已批准嘅內容，審批完成前可以再改呢份修改。</div>':'')+
+    '<form class="card space-y" id="manageEditForm">'+
+    '<h2 style="margin:0;font-size:1.05rem">編輯投稿資料</h2>'+
+    '<p class="muted" style="font-size:.8rem;margin:0">只改「物資數量／配額」或者「派發位置」，儲存後即時生效，唔使再審批。改其他資料就要管理員再審批；審批期間，公開頁面繼續顯示而家已批准嘅版本。</p>'+
+    '<div><label class="label" for="jc32Name">物資名稱 / 說明 *</label><input class="field" id="jc32Name" name="name" required maxlength="200" value="'+esc(draft.name)+'" /></div>'+
+    '<div><label class="label" for="jc32Description">簡短說明（可選）</label><input class="field" id="jc32Description" name="description" maxlength="300" value="'+esc(draft.description)+'" /></div>'+
+    '<div><label class="label" for="jc32Quota">物資數量 / 配額</label><input class="field" id="jc32Quota" name="quota" maxlength="120" value="'+esc(draft.quota)+'" /><p class="muted" style="font-size:.75rem;margin:.3rem 0 0">即係數目。只改呢欄，或者連同派發位置一齊改，唔使再審批。</p></div>'+
+    '<div><label class="label" for="jc32Paid">應援性質</label><select class="field" id="jc32Paid" name="is_paid"><option value="free"'+(draft.is_paid?'':' selected')+'>免費應援</option><option value="paid"'+(draft.is_paid?' selected':'')+'>收費應援</option></select></div>'+
+    '<div><label class="label" for="jc32Fee">收費金額或說明</label><input class="field" id="jc32Fee" name="fee_note" maxlength="200" value="'+esc(draft.fee_note)+'" /><p class="muted" style="font-size:.75rem;margin:.3rem 0 0">本網站唔代收、唔經手款項，亦唔會顯示收款碼或 FPS。</p></div>'+
+    '<div><label class="label" for="jc32Type">應援類型 *</label><select class="field" id="jc32Type" name="type">'+Object.keys(SUPPORT_TYPE_LABELS).map(function(k){return '<option value="'+k+'"'+(draft.type===k?' selected':'')+'>'+esc(SUPPORT_TYPE_LABELS[k])+'</option>';}).join('')+'</select></div>'+
+    '<div><label class="label" for="jc32Event">活動名稱 *</label><input class="field" id="jc32Event" name="event_name" required maxlength="200" value="'+esc(draft.event_name)+'" /></div>'+
+    '<div><label class="label" for="jc32Artist">應援歌手 / 團體 *</label><input class="field" id="jc32Artist" name="artist" required maxlength="120" value="'+esc(draft.artist)+'" /></div>'+
+    '<div><label class="label" for="jc32Region">表演場地 / 地區 *</label><select class="field" id="jc32Region" name="region">'+venues.map(function(v){return '<option value="'+esc(v)+'"'+(draft.region===v?' selected':'')+'>'+esc(v)+'</option>';}).join('')+'</select><p class="muted" style="font-size:.75rem;margin:.3rem 0 0">呢欄係表演場地／地區，唔係派發位置。改呢欄要再審批。</p></div>'+
+    '<div><label class="label" for="jc32Location">派發位置 *</label><input class="field" id="jc32Location" name="location" required maxlength="200" value="'+esc(draft.location)+'" /><p class="muted" style="font-size:.75rem;margin:.3rem 0 0">只改派發位置，或者連同數目一齊改，儲存後即時生效。</p></div>'+
+    jc32PhotoEditorHtml('location',draft.location_photos)+
+    jc32PhotoEditorHtml('item',draft.item_photos)+
+    '<div><label class="label" for="jc32Dates">活動日期 *</label><input class="field" id="jc32Dates" name="dates" required value="'+esc((draft.dates||[]).join(', '))+'" /><p class="muted" style="font-size:.75rem;margin:.3rem 0 0">格式 YYYY-MM-DD，多過一日用逗號分開。</p></div>'+
+    '<div><label class="label" for="jc32Ig">發起者 / 歌迷會 IG *</label><input class="field" id="jc32Ig" name="organizer_ig" required maxlength="80" value="'+esc(draft.organizer_ig)+'" /></div>'+
+    '<div><label class="label" for="jc32Contact">主辦方聯絡 IG 帳號</label><input class="field" id="jc32Contact" name="contact_ig" maxlength="80" value="'+esc(draft.contact_ig)+'" /><p class="muted" style="font-size:.75rem;margin:.3rem 0 0">只供審批核實，不會公開顯示。</p></div>'+
+    '<div><label class="label" for="jc32Post">應援貼文連結</label><input class="field" id="jc32Post" name="post_url" maxlength="500" value="'+esc(draft.post_url)+'" /></div>'+
+    '<div><label class="label" for="jc32Details">詳細說明與領取指引</label><textarea class="field" id="jc32Details" name="details" maxlength="2000">'+esc(draft.details)+'</textarea></div>'+
+    '<button type="submit" class="btn-primary"'+(submitterManage.busy?' disabled':'')+'>儲存修改</button></form>';
+}
+var _pageManageJc32=pageManage;
+pageManage=function(){
+  var q=routeQuery();
+  if(!q.t&&!q.id){
+    var html=_pageManageJc32();
+    return html.replace('投稿獲管理員批准並公開之後，投稿者可以喺度自行更改派發地點（例如被保安要求轉位置），或者標示「派完」。更改會即時生效，唔使再等批准。','投稿獲管理員批准並公開之後，投稿者可以喺度編輯投稿資料，或者標示「派完」。只改數目或派發位置會即時生效；改其他資料要管理員再審批。');
+  }
+  loadSubmitterManage(false);
+  if(submitterManage.data)jc32SignManagePhotos();
+  var head='<h1 class="page-title">管理我的投稿</h1><p class="page-sub">投稿獲管理員批准並公開之後，你可以編輯投稿資料，或者標示「派完」。只改數目或派發位置會即時生效，唔使再等批准。改其他資料要管理員再審批；審批期間，公開頁面繼續顯示而家已批准嘅版本。</p>';
+  var m=submitterManage;
+  if(m.loading||!m.loaded)return '<div style="max-width:40rem;margin:0 auto" class="space-y">'+head+'<p class="card muted">載入中…</p></div>';
+  if(m.error||!m.data)return '<div style="max-width:40rem;margin:0 auto" class="space-y">'+head+'<div class="alert-err">'+esc(m.error||'搵唔到呢單投稿。')+'</div><p><a class="btn-secondary" href="#/manage">返回</a></p></div>';
+  var d=m.data,approved=d.status==='approved';
+  var stLabel=STATUS_LABELS[d.status]||d.status;
+  var body='<section class="card space-y"><div class="row"><span class="badge" style="'+(STATUS_BADGE[d.status]||'')+'">'+esc(stLabel)+'</span>'+(d.sold_out?'<span class="dispense-badge submitter-soldout">派完</span>':'')+(d.pending_edit?'<span class="badge" style="background:rgba(250,204,21,.18);color:#fde047">修改待審批</span>':'')+'</div>'+
+    '<h2 style="margin:.25rem 0 0;font-size:1.15rem">'+esc(d.name)+'</h2><p class="support-card-artist" style="margin:0">'+esc(d.artist||'')+'</p>'+
+    '<p style="margin:.25rem 0 0">📍 目前派發位置：<strong>'+esc(d.location||'—')+'</strong></p>'+
+    '<p style="margin:.15rem 0 0">物資數量／配額：<strong>'+esc(d.quota||'—')+'</strong></p></section>';
+  if(!approved){
+    body+='<div class="alert-err">'+esc(submitterErrText({error:'not_approved',status:d.status}))+'</div>';
+  }else{
+    body+=jc32ManageEditFormHtml(d)+
+      '<section class="card space-y"><h2 style="margin:0;font-size:1.05rem">「派完」提示</h2>'+
+      (d.sold_out?'<p style="margin:0">目前已標示 <strong>派完</strong>，公開頁面會顯示「派完」。如果之後再派，可以取消。</p><button type="button" class="btn-secondary" data-action="manage-soldout" data-soldout="0"'+(m.busy?' disabled':'')+'>取消「派完」</button>'
+                 :'<p style="margin:0">派完之後可以標示「派完」，等嚟睇嘅人知道已經派晒。之後如果再派，可以取消。</p><button type="button" class="btn-secondary" data-action="manage-soldout" data-soldout="1"'+(m.busy?' disabled':'')+'>標示「派完」</button>')+
+      '</section>';
+  }
+  if(m.msg)body+='<div class="alert-ok" id="jc32SaveMsg">'+esc(m.msg)+'</div>';
+  if(approved)body+='<p><button type="button" class="btn-secondary" data-support-open="'+esc(d.id)+'">查看公開頁面顯示</button></p>';
+  return '<div style="max-width:40rem;margin:0 auto" class="space-y">'+head+body+'</div>';
+};
+var _accountManageJc32=accountSubmitterManageHtml;
+accountSubmitterManageHtml=function(s){
+  var html=_accountManageJc32(s);
+  return html.replace('更改派發地點／標示派完','編輯投稿／標示派完');
+};
+var _savedLinksJc32=submitterSavedLinksHtml;
+submitterSavedLinksHtml=function(){
+  return _savedLinksJc32().replace('管理我之前嘅投稿（更改派發地點／標示派完）','管理我之前嘅投稿（編輯投稿／標示派完）');
+};
+
+function jc32Classify(d,draft){
+  var base=d||{};
+  var other=['name','description','event_name','artist','type','region','organizer_ig','contact_ig','post_url','details','fee_note'];
+  var changedOther=other.some(function(k){return jc32NormText(base[k])!==jc32NormText(draft[k]);});
+  if(!!base.is_paid!==!!draft.is_paid)changedOther=true;
+  if(JSON.stringify(jc32NormDates(base.dates))!==JSON.stringify(jc32NormDates(draft.dates)))changedOther=true;
+  if(jc32PhotoKey(base.location_photos)!==jc32PhotoKey(draft.location_photos))changedOther=true;
+  if(jc32PhotoKey(base.item_photos)!==jc32PhotoKey(draft.item_photos))changedOther=true;
+  var qty=jc32NormText(base.quota)!==jc32NormText(draft.quota);
+  var loc=jc32NormText(base.location)!==jc32NormText(draft.location);
+  if(!changedOther&&!qty&&!loc)return 'none';
+  if(changedOther)return 'review';
+  return 'immediate';
+}
+function jc32SaveErrText(res){
+  var e=res&&res.error;
+  if(e==='bad_dates')return '請用 YYYY-MM-DD 格式填寫活動日期。';
+  if(e==='bad_quota')return '物資數量／配額最多 120 字。';
+  if(e==='bad_name')return '請填寫物資名稱。';
+  if(e==='bad_type')return '應援類型不正確。';
+  if(e==='bad_fee_note')return '收費說明最多 200 字。';
+  return submitterErrText(res);
+}
+function jc32SaveEdit(form){
+  if(submitterManage.busy)return;
+  var d=submitterManage.data;
+  if(!d||d.status!=='approved'){showAppToast('此投稿未獲批准，唔可以編輯。');return;}
+  var draft=jc32ReadDraftFromForm(form);
+  if(!jc32NormText(draft.name)||!jc32NormText(draft.event_name)||!jc32NormText(draft.artist)||!jc32NormText(draft.location)||!jc32NormText(draft.region)){showAppToast('請填寫必填資料');return;}
+  if(!(draft.dates||[]).length){showAppToast('請填寫活動日期');return;}
+  var kind=jc32Classify(d,draft);
+  if(kind==='none'&&!(d.pending_edit)){showAppToast('冇改動');return;}
+  submitterManage.busy=true;submitterManage.msg='';
+  var payload={
+    name:jc32NormText(draft.name),description:String(draft.description||'').trim(),quota:jc32NormText(draft.quota),
+    event_name:jc32NormText(draft.event_name),artist:jc32NormText(draft.artist),type:draft.type,region:jc32NormText(draft.region),
+    location:jc32NormText(draft.location),dates:jc32NormDates(draft.dates),organizer_ig:jc32NormText(draft.organizer_ig),contact_ig:jc32NormText(draft.contact_ig),
+    post_url:String(draft.post_url||'').trim(),details:String(draft.details||'').trim(),is_paid:!!draft.is_paid,fee_note:String(draft.fee_note||'').trim(),
+    location_photos:jc32PhotoPayload(draft.location_photos),item_photos:jc32PhotoPayload(draft.item_photos)
+  };
+  var args=Object.assign(submitterManageArgs(),{p_payload:payload});
+  ensureCloud().then(function(){return sb.rpc('submitter_save_edit',args);}).then(function(res){
+    submitterManage.busy=false;
+    if(res.error)throw res.error;
+    if(!res.data||!res.data.ok){showAppToast(jc32SaveErrText(res.data));render({keepScroll:true});return;}
+    submitterManage.data=res.data;
+    submitterManage.draft=null;submitterManage.draftFor='';
+    var applied=res.data.applied||kind;
+    submitterManage.msg=applied==='review'?'修改已提交，等管理員再審批。公開頁面暫時繼續顯示原本已批准嘅內容。':(applied==='none'?'冇改動':'已更新數目或派發位置，公開頁面已即時顯示，仍然係已批准。');
+    return refreshCloudData().then(function(){render({keepScroll:true});showAppToast(submitterManage.msg);});
+  }).catch(function(err){submitterManage.busy=false;showAppToast(cloudErrorMessage(err));render({keepScroll:true});});
+}
+
+document.addEventListener('click',function(e){
+  var t=e.target.closest('[data-del-support],[data-action],[data-jc32-dialog]');
+  if(!t)return;
+  if(t.dataset.delSupport){e.preventDefault();adminAskDeleteSupport(t.dataset.delSupport);return;}
+  if(t.dataset.action==='admin-del-cancel'){adminDeleteAsk=null;render({keepScroll:true});return;}
+  if(t.dataset.action==='admin-del-confirm'){adminConfirmDeleteSupport(t.getAttribute('data-id'));return;}
+  if(t.dataset.action==='admin-edit-approve'){adminReviewSupportEdit(t.getAttribute('data-id'),'approve');return;}
+  if(t.dataset.action==='admin-edit-reject'){adminReviewSupportEdit(t.getAttribute('data-id'),'reject');return;}
+  if(t.dataset.action==='jc32-photo-del'){
+    var form=document.getElementById('manageEditForm');
+    jc32ReadDraftFromForm(form);
+    var kind=t.getAttribute('data-kind')==='item'?'item':'location';
+    var list=kind==='item'?submitterManage.draft.item_photos:submitterManage.draft.location_photos;
+    list.splice(Number(t.getAttribute('data-idx')),1);
+    render({keepScroll:true});
+  }
+},true);
+document.addEventListener('submit',function(e){
+  if(e.target&&e.target.id==='manageEditForm'){e.preventDefault();jc32SaveEdit(e.target);}
+});
+document.addEventListener('change',function(e){
+  var inp=e.target;
+  if(!inp||!inp.getAttribute||!inp.getAttribute('data-jc32-photo'))return;
+  var kind=inp.getAttribute('data-jc32-photo')==='item'?'item':'location';
+  var form=document.getElementById('manageEditForm');
+  jc32ReadDraftFromForm(form);
+  var draft=submitterManage.draft;
+  var list=kind==='item'?draft.item_photos:draft.location_photos;
+  var files=[].slice.call(inp.files||[]);
+  var room=Math.max(0,3-list.length);
+  files=files.slice(0,room);
+  Promise.all(files.map(compressImageFile)).then(function(urls){
+    urls.filter(Boolean).forEach(function(u){list.push({data:u,url:u});});
+    render({keepScroll:true});
+  });
+});
+
 /* ===== end JC-21 ===== */
 })();
 
